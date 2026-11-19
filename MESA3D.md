@@ -108,7 +108,7 @@ cor e base, e um dia imagem → figura).
 | 2 | `mesa3d.js` (1ª versão) + "Ver em 3D" em Mapas | Mesa, folha, grade e paredes em 3D; câmera livre | **feito** (2026-11-11) |
 | 3 | Calibração da grade (`grade.js`, `mapas.js`, `modelo.js`, `acoes.js`) | A grade bate com a imagem; detecção automática | **feito** (2026-11-11) |
 | 4 | `figuras/` + `catalogo.js` | Os modelos, com a licença conferida | **feito** (2026-11-12): 9 figuras KayKit CC0, 230–370 KB cada |
-| 5 | Figuras no `mesa3d.js` + `direcao`/`modelo`/`tamanho` nas ações | Figuras em pé, arrastar, girar, em tempo real | |
+| 5 | Figuras no `mesa3d.js` + `direcao`/`modelo`/`tamanho` nas ações | Figuras em pé, arrastar, girar, em tempo real | **feito** (2026-11-18), pelo Mestre |
 | 6 | Jogador em 3D (`jogador-mesa.js`) | A própria figura, na vez dele | |
 | 7 | Escolha da figura (ficha, bestiário) | O jogador escolhe a sua; o Mestre, as dos monstros | |
 | 8 | Luz, sombras, celular, "reduzir movimento" | Acabamento e testes em roteiro | |
@@ -139,3 +139,19 @@ foto de qualquer arquivo para a Oficina.
   o Quaternius "Ultimate Monsters" (CC0) está num Google Drive, sem link
   direto; fica para quando houver download. Até lá, esses tokens usam a
   figura genérica da categoria.
+
+## Notas da fase 5 (figuras na mesa)
+
+- Ações novas: `definirFigura` (modelo do catálogo e tamanho) e
+  `virarFigura` (direção 0–7). `moverToken` respeita o tamanho (uma
+  figura grande não sai da cena). O servidor só aceita ids do catálogo.
+- No navegador, o `acoes.js` carrega ANTES do `catalogo.js`: o catálogo é
+  procurado na hora da ação (`catalogo()`), não numa constante.
+- O jogador recebe `modelo`, `direcao` e `tamanho` dos tokens, mas não o
+  `heroiId` (só sabe qual é o dele).
+- O mesa3d.js monta um modelo por figura a partir do arquivo baixado uma
+  vez: cada figura precisa do próprio esqueleto (o .glb é "skinned").
+- Limitação conhecida: no 2D, uma figura grande ainda aparece numa célula
+  só. O 3D ocupa 2 × 2 / 3 × 3.
+- O roteiro 28 tem uma checagem que falha às vezes com a máquina ocupada
+  (já documentado nele); sozinho, passa.

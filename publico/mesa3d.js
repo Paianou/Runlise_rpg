@@ -1,53 +1,61 @@
 /* ===================================================================
-   mesa3d.js — a mesa em 3D (fase 2: a mesa, a folha, a grade e as
-   paredes; a câmera livre). Ver MESA3D.md.
+   mesa3d.js — a mesa em 3D (ver MESA3D.md)
+     fase 2: a mesa, a folha, a grade, as paredes, a câmera livre
+     fase 3: a folha no lugar que a calibração diz (quadroDaImagem)
+     fase 5: as FIGURAS — as miniaturas em pé sobre bases, selecionar,
+             arrastar (encaixando na célula) e girar
 
    A IDEIA
    Uma cena é uma mesa física. O tampo é de ardósia; sobre ele, a folha
    do mapa (a imagem da cena, ou pedra escura quando não há imagem); a
    grade desenhada sobre a folha; as paredes pintadas no 2D erguidas
-   como blocos. A câmera é a cabeça de quem olha a mesa: gira, inclina,
-   aproxima e desliza, dentro de limites (não passa por baixo do tampo).
+   como blocos; as figuras em pé, cada uma na sua célula, com uma base
+   de anel azul (grupo) ou vermelho (inimigo). A câmera é a cabeça de
+   quem olha a mesa: gira, inclina, aproxima e desliza.
 
    AS UNIDADES
    1 célula = 1 unidade do 3D. A coluna vira X, a linha vira Z (o
    "para baixo" do mapa 2D é o "para a frente" da mesa), e Y é a
    altura. O canto da célula (0, 0) é a origem — exatamente como o SVG
-   do 2D, só que deitado. Assim as contas de célula são as mesmas nos
-   dois desenhos.
+   do 2D, só que deitado.
 
    DESENHA SÓ QUANDO ALGO MUDA
    Um jogo 3D redesenha 60 vezes por segundo. Uma mesa não precisa: ela
-   só muda quando a câmera se mexe ou a cena muda. Por isso o desenho é
-   "sob demanda": cada mudança pede UM quadro, e enquanto a câmera está
-   parada nada é desenhado. Numa sessão de três horas, é a diferença
-   entre o celular quente com a bateria no fim e o celular frio.
+   só muda quando a câmera se mexe, a cena muda ou uma figura chega.
+   Cada mudança pede UM quadro; com a câmera parada nada é desenhado.
+
+   QUEM MANDA É O 2D
+   Este arquivo não conhece o Estado nem as ações. O mapas.js lhe dá a
+   cena e as figuras já resolvidas (qual modelo, qual tamanho) e três
+   funções: aoSelecionar(id), aoMover(id, col, lin) e aoGirar(id, passo).
+   Arrastar uma figura aqui termina na MESMA ação moverToken de sempre,
+   conferida pelo servidor e espalhada para a mesa — o 3D é só outro
+   jeito de desenhar e de mexer nos mesmos dados.
 
    ESTE ARQUIVO É UM MÓDULO (<script type="module">): só assim ele
-   importa o Three.js e o OrbitControls de vendor/three/. O mapas.js,
-   que é script comum, fala com ele por window.Mesa3D.
-
-   O QUE AINDA NÃO ESTÁ AQUI (as próximas fases)
-     3  a grade calibrada sobre a imagem (cena.grade) — hoje a imagem é
-        esticada sobre a grade, como no 2D
-     4–5  as figuras (os modelos .glb), selecionar, arrastar, girar
-     6  o jogador em 3D
+   importa o Three.js e os extras de vendor/three/. O mapas.js, que é
+   script comum, fala com ele por window.Mesa3D.
    =================================================================== */
 
 import * as THREE from './vendor/three/three.module.min.js';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
+import { GLTFLoader } from './vendor/three/GLTFLoader.js';
 
 /* As medidas da mesa, em células. */
 const MARGEM_TAMPO = 3;          /* quanto o tampo sobra em volta da folha */
 const ESPESSURA_TAMPO = 0.35;
 const ALTURA_PAREDE = 1.4;       /* ~2,1 m: mais alta que uma figura média */
 const INCLINACAO_INICIAL = 52;   /* graus a partir da vertical: "sentado à mesa" */
+const ALTURA_BASE = 0.06;
 
-/* As cores da identidade (DESIGN.md): ardósia e pedra, e o azul arcano. */
+/* As cores da identidade (DESIGN.md): ardósia e pedra, e o azul arcano;
+   o vermelho é cor de ESTADO (inimigo), como no 2D. */
 const COR_TAMPO = 0x1b1e24;
 const COR_FOLHA_SEM_IMAGEM = 0x0e1116;
 const COR_PAREDE = 0x23262d;
+const COR_BASE = 0x15171c;
 const COR_AZUL = 0x4d8dff;
+const COR_PERIGO = 0xc2413f;
 const COR_FUNDO = 0x08090b;
 
 const MENOS_MOVIMENTO = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -73,10 +81,20 @@ const Mesa3D = {
   luzes: null,
   texturas: new Map(),     /* url → THREE.Texture, para não baixar duas vezes */
 
+  /* --- as figuras --- */
+  figuras: new Map(),      /* id do token → { grupo, modelo, tamanho, tipo, nome, selecionada } */
+  arquivos: new Map(),     /* arquivo .glb → Promise<ArrayBuffer> (baixado uma vez) */
+  carregador: null,        /* GLTFLoader */
+  grupoFiguras: null,
+  selecionada: null,       /* id do token selecionado */
+  arrasto: null,           /* { id, col, lin, deslocou } enquanto se arrasta */
+  opcoes: {},
+
   /* --- o que está desenhado --- */
   cenaId: null,
   colunas: 0,
   linhas: 0,
+  chaveQuadro: '',
   imagemAtual: null,
   quadroPedido: false,
   rodando: false,
@@ -101,14 +119,21 @@ const Mesa3D = {
   /* ===================================================================
      MOSTRAR — monta na primeira vez, atualiza nas seguintes
 
-     mostrar(caixa, cena, { grade: true/false, aoPerder: fn })
-     A caixa é o quadro do mapa (mapas.js põe o <canvas> ao lado do SVG,
-     que fica escondido enquanto o 3D está ligado).
+     mostrar(caixa, cena, opcoes)
+       grade          true/false: a grade à vista
+       figuras        a lista de figuras já resolvidas (mapas.js):
+                      { id, nome, tipo, col, lin, modelo, arquivo, escala,
+                        celulas, direcao, selecionada }
+       podeMover      true: dá para arrastar e girar (o Mestre)
+       aoSelecionar   fn(id ou null)
+       aoMover        fn(id, col, lin)
+       aoGirar        fn(id, +1/-1)
+       aoPerder       fn(): o 3D caiu, volte ao 2D
      =================================================================== */
   mostrar: function (caixa, cena, opcoes) {
     if (!this.disponivel()) return false;
-    opcoes = opcoes || {};
-    this.perdeu = opcoes.aoPerder || null;
+    this.opcoes = opcoes || {};
+    this.perdeu = this.opcoes.aoPerder || null;
 
     if (!this.renderer) this.montar(caixa);
     if (this.caixa !== caixa) {
@@ -121,7 +146,7 @@ const Mesa3D = {
     this.botoes.hidden = false;
 
     const trocouDeCena = cena.id !== this.cenaId;
-    this.atualizar(cena, opcoes);
+    this.atualizar(cena, this.opcoes);
     this.ajustarTamanho();
     /* Cena nova na mesa: a câmera enquadra. Na mesma cena, quem olha
        continua olhando de onde estava — redesenhar não "puxa" a câmera. */
@@ -160,8 +185,6 @@ const Mesa3D = {
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'mesa-3d';
     this.canvas.setAttribute('role', 'img');
-    /* O navegador pode derrubar o 3D (pouca memória de vídeo): avisa
-       quem chamou, que volta para o 2D. */
     this.canvas.addEventListener('webglcontextlost', function (evento) {
       evento.preventDefault();
       if (self.perdeu) self.perdeu();
@@ -188,6 +211,10 @@ const Mesa3D = {
 
     this.montarLuzes();
     this.botoes = this.montarBotoes();
+    this.carregador = new GLTFLoader();
+    this.grupoFiguras = new THREE.Group();
+    this.cena3d.add(this.grupoFiguras);
+    this.ligarPonteiro();
 
     caixa.appendChild(this.canvas);
     caixa.appendChild(this.botoes);
@@ -227,6 +254,8 @@ const Mesa3D = {
       const botao = document.createElement('button');
       botao.type = 'button';
       botao.className = 'mini-botao';
+      /* Icone é "const" de um script comum: mora no escopo global, mas
+         NÃO em window — por isso typeof, e não window.Icone. */
       if (typeof Icone !== 'undefined') botao.appendChild(Icone.svg(b[1], 14));
       botao.appendChild(document.createTextNode(b[2]));
       botao.addEventListener('click', function () { self[b[0]](); });
@@ -259,23 +288,21 @@ const Mesa3D = {
       this.limitarCamera();
     }
 
-    /* imagemDaCena e Icone são "const" de scripts comuns: moram no escopo
-       global, mas NÃO em window — por isso typeof, e não window.x. */
     const imagem = (typeof imagemDaCena === 'function' ? imagemDaCena(cena) : null) || null;
     if (imagem !== this.imagemAtual || mudouTamanho) this.vestirFolha(imagem);
 
     if (this.grade) this.grade.visible = opcoes.grade !== false;
     this.montarParedes(cena.paredes || []);
+    this.atualizarFiguras(opcoes.figuras || []);
     this.canvas.setAttribute('aria-label', 'Mesa em 3D da cena ' + cena.nome + '. Arraste para girar, use a roda para aproximar, o botão direito para deslizar.');
     this.pedirQuadro();
   },
 
 
-  /* O tampo de ardósia: um bloco maior que a folha, com a face de cima
-     logo abaixo de y = 0 (onde a folha deita). */
+  /* O tampo de ardósia: um bloco que envolve a grade E a folha (a maior
+     das duas), com margem, com a face de cima logo abaixo de y = 0. */
   montarTampo: function (quadro) {
     if (this.tampo) { this.cena3d.remove(this.tampo); this.tampo.geometry.dispose(); }
-    /* O tampo envolve a grade E a folha (a maior das duas), com margem. */
     const x0 = Math.min(0, quadro.x), z0 = Math.min(0, quadro.y);
     const x1 = Math.max(this.colunas, quadro.x + quadro.largura), z1 = Math.max(this.linhas, quadro.y + quadro.altura);
     const largura = (x1 - x0) + MARGEM_TAMPO * 2;
@@ -309,9 +336,7 @@ const Mesa3D = {
   },
 
 
-  /* A imagem da cena vira a textura da folha. Sem imagem, pedra escura.
-     Fase 3: a calibração (cena.grade) vai mapear só a parte jogável da
-     imagem sobre a grade; hoje ela é esticada inteira, como no 2D. */
+  /* A imagem da cena vira a textura da folha. Sem imagem, pedra escura. */
   vestirFolha: function (imagem) {
     const self = this;
     this.imagemAtual = imagem;
@@ -345,8 +370,7 @@ const Mesa3D = {
 
 
   /* A grade: linhas de verdade (LineSegments), um fio acima da folha.
-     Uma linha WebGL tem sempre 1 pixel, em qualquer zoom — é a
-     "espessura constante" que uma grade pintada na textura não teria. */
+     Uma linha WebGL tem sempre 1 pixel, em qualquer zoom. */
   montarGrade: function () {
     if (this.grade) { this.cena3d.remove(this.grade); this.grade.geometry.dispose(); }
     const pontos = [];
@@ -373,8 +397,7 @@ const Mesa3D = {
 
   /* As paredes: UM objeto para todas (InstancedMesh). Cada parede do 2D
      é [coluna, linha, largura, altura] em células; aqui vira um bloco
-     esticado — mil paredes custam o mesmo que uma. Quando a quantidade
-     muda, o objeto é refeito (a quantidade de instâncias é fixa). */
+     esticado — mil paredes custam o mesmo que uma. */
   montarParedes: function (paredes) {
     const quantas = paredes.length;
     if (!this.paredes || this.paredes.count !== quantas) {
@@ -403,8 +426,7 @@ const Mesa3D = {
 
 
   /* As luzes acompanham o tamanho da mesa: a "janela" vem de cima e de
-     um lado, e a sombra dela cobre o tampo inteiro (câmera ortográfica
-     da sombra = a área que recebe sombra; fora dela, nada sombreia). */
+     um lado, e a sombra dela cobre o tampo inteiro. */
   posicionarLuzes: function () {
     const maior = Math.max(this.colunas, this.linhas);
     const cx = this.colunas / 2, cz = this.linhas / 2;
@@ -419,11 +441,306 @@ const Mesa3D = {
     janela.shadow.camera.near = 0.5;
     janela.shadow.camera.far = maior * 4;
     janela.shadow.camera.updateProjectionMatrix();
-    /* A luz arcana: perto do canto de cima à direita, baixa, para lamber
-       a folha de lado. Intensidade cresce com a mesa (decai com a
-       distância ao quadrado). */
     this.luzes.arcana.position.set(this.colunas + 2, 2.5, -1.5);
     this.luzes.arcana.intensity = 6 * maior;
+  },
+
+
+  /* ===================================================================
+     AS FIGURAS (fase 5)
+
+     Cada figura é um grupo: a base (um disco de pedra com o anel da cor
+     do lado), o modelo (.glb do catálogo, na escala certa) e o nome
+     (um letreiro que sempre encara a câmera). O grupo fica no centro
+     da(s) célula(s) do token, e gira conforme a direção.
+
+     O MODELO É BAIXADO UMA VEZ e montado uma vez por figura: cada
+     figura precisa do seu próprio esqueleto (o .glb é "skinned": a
+     malha é dobrada pelos ossos; dois esqueletos não podem dividir os
+     mesmos ossos), e montar do mesmo arquivo baixado é mais simples e
+     mais seguro que clonar.
+     =================================================================== */
+  atualizarFiguras: function (lista) {
+    const self = this;
+    const vistas = new Set();
+    lista.forEach(function (f) {
+      vistas.add(f.id);
+      let figura = self.figuras.get(f.id);
+      if (!figura) {
+        figura = self.criarFigura(f);
+        self.figuras.set(f.id, figura);
+        self.grupoFiguras.add(figura.grupo);
+      }
+      self.vestirFigura(figura, f);
+      self.posicionarFigura(figura, f);
+    });
+    /* Quem saiu do mapa sai da mesa. */
+    self.figuras.forEach(function (figura, id) {
+      if (vistas.has(id)) return;
+      self.grupoFiguras.remove(figura.grupo);
+      self.descartar(figura.grupo);
+      self.figuras.delete(id);
+    });
+  },
+
+  criarFigura: function (f) {
+    const grupo = new THREE.Group();
+    grupo.userData.tokenId = f.id;
+
+    /* A base: o disco e o anel. O raio cresce com as células ocupadas. */
+    const base = new THREE.Group();
+    base.name = 'base';
+    grupo.add(base);
+
+    /* O letreiro com o nome. */
+    const nome = this.criarLetreiro(f.nome);
+    nome.name = 'nome';
+    grupo.add(nome);
+
+    return { grupo: grupo, base: base, nome: nome, modelo: null, arquivo: null, escala: 0, celulas: 0, tipo: null, texto: f.nome, selecionada: false, pedido: 0 };
+  },
+
+  /* Veste a figura: monta a base se o tamanho/tipo mudou, carrega o
+     modelo se o arquivo/escala mudou, troca o nome se mudou. */
+  vestirFigura: function (figura, f) {
+    const self = this;
+    if (figura.celulas !== f.celulas || figura.tipo !== f.tipo) {
+      figura.celulas = f.celulas;
+      figura.tipo = f.tipo;
+      this.montarBase(figura);
+    }
+    if (figura.texto !== f.nome) {
+      figura.texto = f.nome;
+      figura.grupo.remove(figura.nome);
+      figura.nome.material.map.dispose();
+      figura.nome.material.dispose();
+      figura.nome = this.criarLetreiro(f.nome);
+      figura.nome.name = 'nome';
+      figura.grupo.add(figura.nome);
+    }
+    if (figura.arquivo !== f.arquivo || figura.escala !== f.escala) {
+      figura.arquivo = f.arquivo;
+      figura.escala = f.escala;
+      const pedido = ++figura.pedido;
+      if (figura.modelo) { figura.grupo.remove(figura.modelo); this.descartar(figura.modelo); figura.modelo = null; }
+      this.carregarModelo(f.arquivo).then(function (objeto) {
+        if (figura.pedido !== pedido) { self.descartar(objeto); return; }   /* já trocou de novo */
+        objeto.scale.setScalar(f.escala);
+        objeto.position.y = ALTURA_BASE;
+        objeto.traverse(function (o) { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        figura.modelo = objeto;
+        figura.grupo.add(objeto);
+        self.ajustarLetreiro(figura);
+        self.pedirQuadro();
+      }).catch(function () { /* sem modelo, fica a base com o nome — a mesa continua */ });
+    }
+    if (figura.selecionada !== !!f.selecionada) {
+      figura.selecionada = !!f.selecionada;
+      this.montarBase(figura);
+    }
+    this.ajustarLetreiro(figura);
+  },
+
+  montarBase: function (figura) {
+    const base = figura.base;
+    while (base.children.length) { const filho = base.children.pop(); this.descartar(filho); }
+    const raio = 0.44 * figura.celulas;
+    const cor = figura.tipo === 'inimigo' ? COR_PERIGO : COR_AZUL;
+
+    const disco = new THREE.Mesh(
+      new THREE.CylinderGeometry(raio * 0.96, raio, ALTURA_BASE, 40),
+      new THREE.MeshStandardMaterial({ color: COR_BASE, roughness: 0.6, metalness: 0.2 })
+    );
+    disco.position.y = ALTURA_BASE / 2;
+    disco.castShadow = true;
+    disco.receiveShadow = true;
+    base.add(disco);
+
+    /* O anel: aceso de leve (emissive) para ler mesmo na sombra. A
+       figura selecionada ganha um anel mais forte e um segundo, maior. */
+    const anel = new THREE.Mesh(
+      new THREE.TorusGeometry(raio, 0.022 * figura.celulas, 8, 64),
+      new THREE.MeshStandardMaterial({ color: cor, emissive: cor, emissiveIntensity: figura.selecionada ? 1.2 : 0.45, roughness: 0.4 })
+    );
+    anel.rotation.x = Math.PI / 2;
+    anel.position.y = ALTURA_BASE;
+    base.add(anel);
+    if (figura.selecionada) {
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(raio + 0.08, raio + 0.16, 64),
+        new THREE.MeshBasicMaterial({ color: cor, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+      );
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.y = 0.008;
+      base.add(halo);
+    }
+  },
+
+  /* O nome num <canvas> que vira textura de um Sprite — um cartaz que
+     sempre encara a câmera. Inter, como a interface. */
+  criarLetreiro: function (texto) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 128;
+    const g = canvas.getContext('2d');
+    g.font = '600 56px Inter, "Segoe UI", system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const largura = Math.min(500, g.measureText(texto).width + 48);
+    g.fillStyle = 'rgba(8, 9, 11, .72)';
+    g.beginPath();
+    g.roundRect((512 - largura) / 2, 20, largura, 88, 24);
+    g.fill();
+    g.fillStyle = '#e6e8f0';
+    g.fillText(texto, 256, 66, 460);
+    const textura = new THREE.CanvasTexture(canvas);
+    textura.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, transparent: true, depthTest: false }));
+    sprite.scale.set(1.6, 0.4, 1);
+    sprite.renderOrder = 10;
+    return sprite;
+  },
+
+  ajustarLetreiro: function (figura) {
+    let topo = ALTURA_BASE + 1.2 * (figura.celulas || 1);
+    if (figura.modelo) {
+      const caixa = new THREE.Box3().setFromObject(figura.modelo);
+      if (isFinite(caixa.max.y)) topo = caixa.max.y;
+    }
+    figura.nome.position.y = topo + 0.3;
+  },
+
+  /* A direção: 0 olha para +Z (o "para baixo" do mapa 2D); cada passo
+     gira 45° no sentido horário, visto de cima. */
+  posicionarFigura: function (figura, f) {
+    const meio = f.celulas / 2;
+    figura.grupo.position.set(f.col + meio, 0, f.lin + meio);
+    figura.grupo.rotation.y = -(f.direcao || 0) * Math.PI / 4;
+  },
+
+  /* Baixa o .glb uma vez e monta um objeto novo a cada pedido. */
+  carregarModelo: function (arquivo) {
+    const self = this;
+    if (!this.arquivos.has(arquivo)) {
+      this.arquivos.set(arquivo, fetch(arquivo).then(function (r) {
+        if (!r.ok) throw new Error('não achei ' + arquivo);
+        return r.arrayBuffer();
+      }));
+    }
+    return this.arquivos.get(arquivo).then(function (bytes) {
+      return new Promise(function (resolver, recusar) {
+        self.carregador.parse(bytes.slice(0), '', function (gltf) { resolver(gltf.scene); }, recusar);
+      });
+    });
+  },
+
+  /* Libera a memória da placa de vídeo do que saiu da mesa. */
+  descartar: function (objeto) {
+    objeto.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        const lista = Array.isArray(o.material) ? o.material : [o.material];
+        lista.forEach(function (m) { if (m.map) m.map.dispose(); m.dispose(); });
+      }
+    });
+  },
+
+
+  /* ===================================================================
+     O PONTEIRO: selecionar, arrastar, girar (só com podeMover)
+
+     Um "raio" sai da câmera pelo ponto do clique (Raycaster): se bate
+     numa figura, é ela. Enquanto se arrasta, o raio bate no plano da
+     mesa (y = 0) e a figura segue o ponto, encaixando na célula. Ao
+     soltar, o 2D recebe aoMover(id, col, lin) — a ação de sempre.
+     =================================================================== */
+  ligarPonteiro: function () {
+    const self = this;
+    const raio = new THREE.Raycaster();
+    const ponto = new THREE.Vector2();
+    const plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const alvo = new THREE.Vector3();
+
+    function lerPonto(evento) {
+      const caixa = self.canvas.getBoundingClientRect();
+      ponto.x = ((evento.clientX - caixa.left) / caixa.width) * 2 - 1;
+      ponto.y = -((evento.clientY - caixa.top) / caixa.height) * 2 + 1;
+      raio.setFromCamera(ponto, self.camera);
+    }
+    function figuraSob(evento) {
+      lerPonto(evento);
+      const batidas = raio.intersectObjects(self.grupoFiguras.children, true);
+      for (let i = 0; i < batidas.length; i++) {
+        let o = batidas[i].object;
+        while (o && o.userData.tokenId === undefined) o = o.parent;
+        if (o) return o.userData.tokenId;
+      }
+      return null;
+    }
+    function celulaSob(evento) {
+      lerPonto(evento);
+      if (!raio.ray.intersectPlane(plano, alvo)) return null;
+      return { col: Math.floor(alvo.x), lin: Math.floor(alvo.z) };
+    }
+
+    this.canvas.addEventListener('pointerdown', function (evento) {
+      if (evento.button !== 0 || !self.opcoes.podeMover) return;
+      const id = figuraSob(evento);
+      if (id === null) return;
+      const figura = self.figuras.get(id);
+      self.arrasto = { id: id, col: null, lin: null, deslocou: false, celulas: figura ? figura.celulas : 1 };
+      self.controles.enabled = false;        /* o arrasto é da figura, não da câmera */
+      self.canvas.setPointerCapture(evento.pointerId);
+      self.canvas.style.cursor = 'grabbing';
+      evento.preventDefault();
+    });
+
+    this.canvas.addEventListener('pointermove', function (evento) {
+      if (!self.arrasto) return;
+      const celula = celulaSob(evento);
+      if (!celula) return;
+      const col = THREE.MathUtils.clamp(celula.col, 0, self.colunas - self.arrasto.celulas);
+      const lin = THREE.MathUtils.clamp(celula.lin, 0, self.linhas - self.arrasto.celulas);
+      if (col === self.arrasto.col && lin === self.arrasto.lin) return;
+      self.arrasto.col = col; self.arrasto.lin = lin; self.arrasto.deslocou = true;
+      const figura = self.figuras.get(self.arrasto.id);
+      if (figura) {
+        const meio = self.arrasto.celulas / 2;
+        figura.grupo.position.set(col + meio, 0.12, lin + meio);   /* um pouco erguida, "na mão" */
+        self.pedirQuadro();
+      }
+    });
+
+    function soltar(evento) {
+      if (!self.arrasto) return;
+      const a = self.arrasto;
+      self.arrasto = null;
+      self.controles.enabled = true;
+      self.canvas.style.cursor = '';
+      try { self.canvas.releasePointerCapture(evento.pointerId); } catch (erro) { /* já soltou */ }
+      if (a.deslocou && a.col !== null) {
+        if (self.opcoes.aoMover) self.opcoes.aoMover(a.id, a.col, a.lin);
+      } else if (self.opcoes.aoSelecionar) {
+        self.opcoes.aoSelecionar(a.id);
+      }
+    }
+    this.canvas.addEventListener('pointerup', soltar);
+    this.canvas.addEventListener('pointercancel', soltar);
+
+    /* Q e E giram a figura selecionada; o botão direito sobre uma figura
+       também (sem abrir o menu do navegador). */
+    this.canvas.addEventListener('contextmenu', function (evento) {
+      if (!self.opcoes.podeMover) return;
+      const id = figuraSob(evento);
+      if (id === null) return;
+      evento.preventDefault();
+      if (self.opcoes.aoGirar) self.opcoes.aoGirar(id, 1);
+    });
+    this.canvas.tabIndex = 0;
+    this.canvas.addEventListener('keydown', function (evento) {
+      if (!self.opcoes.podeMover || !self.opcoes.selecionada) return;
+      if (evento.key === 'q' || evento.key === 'Q') { evento.preventDefault(); if (self.opcoes.aoGirar) self.opcoes.aoGirar(self.opcoes.selecionada, -1); }
+      if (evento.key === 'e' || evento.key === 'E') { evento.preventDefault(); if (self.opcoes.aoGirar) self.opcoes.aoGirar(self.opcoes.selecionada, 1); }
+    });
   },
 
 
@@ -432,14 +749,12 @@ const Mesa3D = {
      =================================================================== */
 
   /* A distância de "enquadrar": a que faz a folha caber na tela, no
-     eixo mais apertado (vertical ou horizontal, conforme a proporção
-     do quadro). R é o raio da esfera que envolve a folha. */
+     eixo mais apertado. R é o raio da esfera que envolve a folha; a
+     esfera sobra em volta de um retângulo deitado, daí o 0.82. */
   distanciaParaCaber: function () {
     const R = Math.sqrt(this.colunas * this.colunas + this.linhas * this.linhas) / 2;
     const fovV = THREE.MathUtils.degToRad(this.camera.fov);
     const fovH = 2 * Math.atan(Math.tan(fovV / 2) * this.camera.aspect);
-    /* A esfera sobra em volta de um retângulo deitado (os cantos de
-       cima dela estão vazios): 0.82 aproxima sem cortar a folha. */
     return R / Math.sin(Math.min(fovV, fovH) / 2) * 0.82;
   },
 
@@ -474,8 +789,7 @@ const Mesa3D = {
     this.pedirQuadro();
   },
 
-  /* O alvo (o ponto em volta do qual a câmera gira) não sai do tampo:
-     deslizar para longe deixaria a mesa fora da tela sem volta. */
+  /* O alvo (o ponto em volta do qual a câmera gira) não sai do tampo. */
   prenderAlvo: function () {
     const t = this.controles.target;
     const folga = MARGEM_TAMPO;

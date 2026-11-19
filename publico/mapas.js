@@ -328,6 +328,19 @@ const Mapa = {
       svg.setAttribute('hidden', '');
       Mesa3D.mostrar(quadro, cena, {
         grade: this.mostrarGrade,
+        figuras: this.figurasDaCena(cena),
+        podeMover: true,
+        selecionada: this.selecionado,
+        aoSelecionar: function (id) { Mapa.selecionado = id; Mapa.render(); },
+        aoMover: function (id, col, lin) {
+          Acoes.executar('moverToken', { cenaId: cena.id, id: id, col: col, lin: lin });
+          Mapa.selecionado = id;
+          Mapa.render();
+        },
+        aoGirar: function (id, passo) {
+          Acoes.executar('virarFigura', { cenaId: cena.id, id: id, passo: passo });
+          Mapa.render();
+        },
         aoPerder: function () { Mapa.em3D = false; Mapa.render(); }
       });
     } else if (window.Mesa3D) {
@@ -450,6 +463,27 @@ const Mapa = {
   },
 
 
+  /* As figuras da cena, resolvidas para o 3D: o modelo (o do token, ou o
+     sugerido pela classe/monstro), o arquivo, a escala e as células
+     (o catálogo). O mesa3d.js não conhece o Estado: recebe isto pronto. */
+  figurasDaCena: function (cena) {
+    const self = this;
+    return cena.tokens.map(function (t) {
+      const heroi = t.heroiId ? Estado.herois.find(function (h) { return h.id === t.heroiId; }) : null;
+      const modelo = t.modelo || CATALOGO_FIGURAS.sugerir(t, heroi);
+      const figura = CATALOGO_FIGURAS.porId(modelo) || CATALOGO_FIGURAS.porId('guerreiro');
+      const tamanho = t.tamanho || 'medio';
+      return {
+        id: t.id, nome: t.nome, tipo: t.tipo, col: t.col, lin: t.lin,
+        modelo: figura.id, arquivo: figura.arquivo,
+        escala: CATALOGO_FIGURAS.escala(figura.id, tamanho),
+        celulas: CATALOGO_FIGURAS.tamanhos[tamanho].celulas,
+        direcao: t.direcao || 0,
+        selecionada: t.id === self.selecionado
+      };
+    });
+  },
+
   renderLegenda: function () {
     const cena = this.cena();
     const legenda = document.getElementById('legenda');
@@ -457,7 +491,7 @@ const Mapa = {
 
     if (cena.visibilidade) legenda.appendChild(criar('span.mapa-selo', cena.visibilidade));
     if (this.em3D && window.Mesa3D && Mesa3D.disponivel()) {
-      legenda.appendChild(criar('span.mapa-selo', 'Em 3D: arraste para girar, roda para aproximar, botão direito para deslizar. Mover e desenhar: por enquanto, no 2D.'));
+      legenda.appendChild(criar('span.mapa-selo', 'Em 3D: arraste uma figura para movê-la; botão direito nela (ou Q/E) gira. Arraste o fundo para girar a mesa, roda para aproximar. Paredes e marcadores: no 2D.'));
     }
 
     const inimigos = cena.tokens.filter(function (t) { return t.tipo === 'inimigo'; }).length;
@@ -546,6 +580,49 @@ const Mapa = {
     }
 
     bloco.appendChild(ficha);
+
+    /* A figura (fase 5): qual miniatura, o tamanho, e para onde olha.
+       <select> com os ids do catálogo; o servidor confere o id. */
+    const heroi = token.heroiId ? Estado.herois.find(function (h) { return h.id === token.heroiId; }) : null;
+    const sugerida = CATALOGO_FIGURAS.sugerir(token, heroi);
+    const campoFigura = criar('div.campo-form');
+    const rotuloFigura = criar('label', 'Figura');
+    rotuloFigura.htmlFor = 'figuraDoToken';
+    const seletorFigura = document.createElement('select');
+    seletorFigura.id = 'figuraDoToken';
+    seletorFigura.dataset.campo = 'figura';
+    CATALOGO_FIGURAS.figuras.forEach(function (f) {
+      const opcao = document.createElement('option');
+      opcao.value = f.id;
+      opcao.textContent = f.nome + (f.id === sugerida && !token.modelo ? ' (sugerida)' : '');
+      opcao.selected = (token.modelo || sugerida) === f.id;
+      seletorFigura.appendChild(opcao);
+    });
+    campoFigura.appendChild(rotuloFigura);
+    campoFigura.appendChild(seletorFigura);
+    bloco.appendChild(campoFigura);
+
+    const campoTamanho = criar('div.campo-form');
+    const rotuloTamanho = criar('label', 'Tamanho');
+    rotuloTamanho.htmlFor = 'tamanhoDoToken';
+    const seletorTamanho = document.createElement('select');
+    seletorTamanho.id = 'tamanhoDoToken';
+    seletorTamanho.dataset.campo = 'tamanho';
+    [['pequeno', 'Pequeno'], ['medio', 'Médio'], ['grande', 'Grande (2 × 2)'], ['enorme', 'Enorme (3 × 3)']].forEach(function (par) {
+      const opcao = document.createElement('option');
+      opcao.value = par[0];
+      opcao.textContent = par[1];
+      opcao.selected = (token.tamanho || 'medio') === par[0];
+      seletorTamanho.appendChild(opcao);
+    });
+    campoTamanho.appendChild(rotuloTamanho);
+    campoTamanho.appendChild(seletorTamanho);
+    bloco.appendChild(campoTamanho);
+
+    bloco.appendChild(criar('div.linha-botoes', [
+      criarBotao('mini-botao', 'girar-esquerda', 'recarregar', 'Girar à esquerda'),
+      criarBotao('mini-botao', 'girar-direita', 'recarregar', 'Girar à direita')
+    ]));
 
     bloco.appendChild(criar('div.linha-botoes', [
       criarBotao('mini-botao', 'centro', 'mapa', 'Ao centro'),
@@ -977,6 +1054,24 @@ const Mapa = {
   },
 
 
+  girarFigura: function (passo) {
+    const token = this.token(this.selecionado);
+    if (!token) return;
+    Acoes.executar('virarFigura', { cenaId: this.cena().id, id: token.id, passo: passo });
+    this.render();
+  },
+
+  /* O <select> da figura ou do tamanho mudou (painel do token). */
+  definirFigura: function (campo, valor) {
+    const token = this.token(this.selecionado);
+    if (!token) return;
+    const dados = { cenaId: this.cena().id, id: token.id };
+    if (campo === 'figura') dados.modelo = valor; else dados.tamanho = valor;
+    const r = Acoes.executar('definirFigura', dados);
+    if (r.erro) Layout.recado(r.erro);
+    this.render();
+  },
+
   aoCentro: function () {
     const cena = this.cena();
     const token = this.token(this.selecionado);
@@ -1299,6 +1394,8 @@ function ligarPainel() {
       case 'trazer-grupo':   Mapa.trazerGrupo(); break;
       case 'tirar-token':    Mapa.tirarToken(); break;
       case 'centro':         Mapa.aoCentro(); break;
+      case 'girar-esquerda': Mapa.girarFigura(-1); break;
+      case 'girar-direita':  Mapa.girarFigura(1); break;
       case 'tirar-marcador': Mapa.tirarMarcador(alvo.dataset.id); break;
       case 'tirar-area':     Mapa.tirarArea(alvo.dataset.id); break;
       case 'limpar-areas':   Mapa.limparAreas(); break;
@@ -1326,6 +1423,9 @@ function ligarPainel() {
      (outra pessoa marcou uma área) não perde o número. */
   document.getElementById('blocoToken').addEventListener('input', function (evento) {
     if (evento.target.id === 'raioArea') Mapa.raioArea = Mapa.lerRaioArea();
+  });
+  document.getElementById('blocoToken').addEventListener('change', function (evento) {
+    if (evento.target.dataset.campo) Mapa.definirFigura(evento.target.dataset.campo, evento.target.value);
   });
 
   document.getElementById('listaMarcadores').addEventListener('change', function (evento) {
