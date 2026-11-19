@@ -205,7 +205,10 @@ function cenaPublica(estado, meu, jogadorId) {
       return { id: a.id, x: a.x, y: a.y, raio: a.raio, nome: a.nome, minha: a.dono === donoDaArea(jogadorId) };
     }),
     tokens: cena.tokens.map(function (t) {
-      return { id: t.id, nome: t.nome, inicial: t.inicial, tipo: t.tipo, col: t.col, lin: t.lin, meu: !!(meu && t.heroiId === meu.id) };
+      return { id: t.id, nome: t.nome, inicial: t.inicial, tipo: t.tipo, col: t.col, lin: t.lin, meu: !!(meu && t.heroiId === meu.id),
+        /* A figura (fase 5). O heroiId NÃO vai: o jogador só sabe qual é o
+           dele (meu); de quem são os outros é do Mestre. */
+        modelo: t.modelo, direcao: t.direcao, tamanho: t.tamanho };
     })
   };
 }

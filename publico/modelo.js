@@ -18,7 +18,7 @@
    no bloco abaixo, e só saem os dois nomes.
    =================================================================== */
 
-const { estadoVazio, conferirCampanha, sortearCodigo, normalizarCodigo, imagemSegura, imagemDaCena, retratoSeguro, regrasPersonagem, LIMITE_RETRATO, marcarAreaNaCena, casasDaArea, RAIO_AREA, gradeValida, tamanhoPelaGrade, quadroDaImagem } = (function () {
+const { estadoVazio, conferirCampanha, sortearCodigo, normalizarCodigo, imagemSegura, imagemDaCena, retratoSeguro, regrasPersonagem, LIMITE_RETRATO, marcarAreaNaCena, casasDaArea, RAIO_AREA, gradeValida, tamanhoPelaGrade, quadroDaImagem, conferirFigura, TAMANHOS_DE_FIGURA } = (function () {
 
 function estadoVazio() {
   return {
@@ -171,6 +171,19 @@ function quadroDaImagem(cena) {
   return { x: -grade.x0 * largura, y: -grade.y0 * grade.proporcao * largura, largura: largura, altura: grade.proporcao * largura };
 }
 
+/* ---------- A FIGURA DE UM TOKEN (MESA3D.md, fase 5) ----------
+   token.modelo    o id da figura no catálogo (figuras/catalogo.js); a
+                   ação confere o id, aqui só o formato
+   token.direcao   para onde olha: 0 a 7, passos de 45°
+   token.tamanho   pequeno | medio | grande | enorme (o SRD)
+   Campo errado some (o token continua, com o padrão). */
+const TAMANHOS_DE_FIGURA = ['pequeno', 'medio', 'grande', 'enorme'];
+function conferirFigura(t) {
+  if (!(typeof t.modelo === 'string' && /^[a-z0-9-]{1,40}$/.test(t.modelo))) delete t.modelo;
+  if (!(Number.isInteger(t.direcao) && t.direcao >= 0 && t.direcao <= 7)) delete t.direcao;
+  if (TAMANHOS_DE_FIGURA.indexOf(t.tamanho) === -1) delete t.tamanho;
+}
+
 function conferirPorDentro(limpo) {
   LISTAS_DE_OBJETOS.forEach(function (chave) { limpo[chave] = limpo[chave].filter(ehObjeto); });
   LISTAS_DE_TEXTOS.forEach(function (chave) { limpo[chave] = limpo[chave].filter(function (x) { return typeof x === 'string'; }); });
@@ -184,6 +197,7 @@ function conferirPorDentro(limpo) {
       return Array.isArray(p) && p.length === 4 && p.every(function (n) { return typeof n === 'number' && isFinite(n); });
     });
     cena.tokens = soLista(cena.tokens).filter(ehObjeto);
+    cena.tokens.forEach(conferirFigura);
     cena.marcadores = soLista(cena.marcadores).filter(ehObjeto);
     /* Área sem centro ou sem raio em número não tem como ser desenhada. */
     cena.areas = soLista(cena.areas).filter(function (a) {
@@ -340,10 +354,10 @@ function normalizarCodigo(texto) {
   return limpo.slice(0, 4) + '-' + limpo.slice(4, 8) + '-' + limpo.slice(8, 12);
 }
 
-return { estadoVazio: estadoVazio, conferirCampanha: conferirCampanha, sortearCodigo: sortearCodigo, normalizarCodigo: normalizarCodigo, imagemSegura: imagemSegura, imagemDaCena: imagemDaCena, retratoSeguro: retratoSeguro, regrasPersonagem: regrasPersonagem, LIMITE_RETRATO: LIMITE_RETRATO, marcarAreaNaCena: marcarAreaNaCena, casasDaArea: casasDaArea, RAIO_AREA: RAIO_AREA, gradeValida: gradeValida, tamanhoPelaGrade: tamanhoPelaGrade, quadroDaImagem: quadroDaImagem };
+return { estadoVazio: estadoVazio, conferirCampanha: conferirCampanha, sortearCodigo: sortearCodigo, normalizarCodigo: normalizarCodigo, imagemSegura: imagemSegura, imagemDaCena: imagemDaCena, retratoSeguro: retratoSeguro, regrasPersonagem: regrasPersonagem, LIMITE_RETRATO: LIMITE_RETRATO, marcarAreaNaCena: marcarAreaNaCena, casasDaArea: casasDaArea, RAIO_AREA: RAIO_AREA, gradeValida: gradeValida, tamanhoPelaGrade: tamanhoPelaGrade, quadroDaImagem: quadroDaImagem, conferirFigura: conferirFigura, TAMANHOS_DE_FIGURA: TAMANHOS_DE_FIGURA };
 })();
 
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { estadoVazio: estadoVazio, conferirCampanha: conferirCampanha, sortearCodigo: sortearCodigo, normalizarCodigo: normalizarCodigo, imagemSegura: imagemSegura, imagemDaCena: imagemDaCena, retratoSeguro: retratoSeguro, regrasPersonagem: regrasPersonagem, LIMITE_RETRATO: LIMITE_RETRATO, marcarAreaNaCena: marcarAreaNaCena, casasDaArea: casasDaArea, RAIO_AREA: RAIO_AREA, gradeValida: gradeValida, tamanhoPelaGrade: tamanhoPelaGrade, quadroDaImagem: quadroDaImagem };
+  module.exports = { estadoVazio: estadoVazio, conferirCampanha: conferirCampanha, sortearCodigo: sortearCodigo, normalizarCodigo: normalizarCodigo, imagemSegura: imagemSegura, imagemDaCena: imagemDaCena, retratoSeguro: retratoSeguro, regrasPersonagem: regrasPersonagem, LIMITE_RETRATO: LIMITE_RETRATO, marcarAreaNaCena: marcarAreaNaCena, casasDaArea: casasDaArea, RAIO_AREA: RAIO_AREA, gradeValida: gradeValida, tamanhoPelaGrade: tamanhoPelaGrade, quadroDaImagem: quadroDaImagem, conferirFigura: conferirFigura, TAMANHOS_DE_FIGURA: TAMANHOS_DE_FIGURA };
 }

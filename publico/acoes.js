@@ -235,7 +235,16 @@ const regraDeArea = (typeof require === 'function' && typeof module !== 'undefin
 /* A calibração da grade (modelo.js): a mesma regra aqui e no servidor. */
 const MODELO = (typeof require === 'function' && typeof module !== 'undefined')
   ? require('./modelo.js')
-  : { gradeValida: gradeValida, tamanhoPelaGrade: tamanhoPelaGrade };
+  : { gradeValida: gradeValida, tamanhoPelaGrade: tamanhoPelaGrade, conferirFigura: conferirFigura, TAMANHOS_DE_FIGURA: TAMANHOS_DE_FIGURA };
+/* O catálogo de figuras (figuras/catalogo.js): o servidor só aceita um
+   modelo que esteja nele. No navegador, só a tela de Mapas o carrega —
+   e DEPOIS deste arquivo; por isso é uma função, procurada na hora da
+   ação, e não uma constante lida aqui (ainda não existiria). */
+const CATALOGO_NODE = (typeof require === 'function' && typeof module !== 'undefined')
+  ? require('./figuras/catalogo.js').CATALOGO_FIGURAS : null;
+function catalogo() {
+  return CATALOGO_NODE || (typeof CATALOGO_FIGURAS !== 'undefined' ? CATALOGO_FIGURAS : null);
+}
 
 const COLUNAS = [5, 60];
 const LINHAS = [5, 40];
@@ -368,6 +377,10 @@ function cenaValida(c) {
     const nomeToken = texto(t.nome, 60) || '?';
     const token = Object.assign({ id: t.id, nome: nomeToken, inicial: nomeToken.charAt(0).toUpperCase(), tipo: t.tipo === 'heroi' ? 'heroi' : 'inimigo' }, dentro(t));
     if (token.tipo === 'heroi' && idValido(t.heroiId)) token.heroiId = t.heroiId;
+    /* A figura volta com o token (o "desfazer" de uma cena apagada). */
+    token.modelo = t.modelo; token.direcao = t.direcao; token.tamanho = t.tamanho;
+    MODELO.conferirFigura(token);
+    if (token.modelo && catalogo() && !catalogo().idValido(token.modelo)) delete token.modelo;
     return token;
   });
   cena.marcadores = (Array.isArray(c.marcadores) ? c.marcadores : []).slice(0, 200).filter(function (m) { return m && idValido(m.id); }).map(function (m) {
@@ -974,8 +987,46 @@ const ACOES = {
     const cena = acharCena(estado, dados.cenaId);
     const token = cena && cena.tokens.find(function (t) { return t.id === dados.id; });
     if (!token) return { erro: 'Token não encontrado.' };
-    token.col = inteiro(dados.col, 0, cena.colunas - 1, token.col);
-    token.lin = inteiro(dados.lin, 0, cena.linhas - 1, token.lin);
+    /* Uma figura grande ocupa mais de uma célula: o canto dela (col, lin)
+       não pode ir até a última coluna, senão ela sai da cena. */
+    const celulas = token.tamanho && catalogo() ? catalogo().tamanhos[token.tamanho].celulas : 1;
+    token.col = inteiro(dados.col, 0, Math.max(0, cena.colunas - celulas), token.col);
+    token.lin = inteiro(dados.lin, 0, Math.max(0, cena.linhas - celulas), token.lin);
+    return {};
+  },
+
+  /* A figura de um token (fase 5): qual modelo e qual tamanho. */
+  definirFigura: function (estado, dados) {
+    const cena = acharCena(estado, dados.cenaId);
+    const token = cena && cena.tokens.find(function (t) { return t.id === dados.id; });
+    if (!token) return { erro: 'Token não encontrado.' };
+    if (dados.modelo !== undefined) {
+      if (dados.modelo === null) delete token.modelo;
+      else {
+        if (!catalogo() || !catalogo().idValido(dados.modelo)) return { erro: 'Essa figura não está no catálogo.' };
+        token.modelo = dados.modelo;
+      }
+    }
+    if (dados.tamanho !== undefined) {
+      if (MODELO.TAMANHOS_DE_FIGURA.indexOf(dados.tamanho) === -1) return { erro: 'Tamanho inválido.' };
+      token.tamanho = dados.tamanho;
+      /* Uma figura grande ocupa 2 × 2 células: não pode sair da cena. */
+      const celulas = catalogo() ? catalogo().tamanhos[dados.tamanho].celulas : 1;
+      token.col = Math.min(token.col, Math.max(0, cena.colunas - celulas));
+      token.lin = Math.min(token.lin, Math.max(0, cena.linhas - celulas));
+    }
+    return {};
+  },
+
+  /* Gira a figura: passo +1 (horário) ou -1, ou a direção absoluta. */
+  virarFigura: function (estado, dados) {
+    const cena = acharCena(estado, dados.cenaId);
+    const token = cena && cena.tokens.find(function (t) { return t.id === dados.id; });
+    if (!token) return { erro: 'Token não encontrado.' };
+    let direcao;
+    if (dados.direcao !== undefined) direcao = inteiro(dados.direcao, 0, 7, 0);
+    else direcao = ((token.direcao || 0) + inteiro(dados.passo, -7, 7, 1) + 8) % 8;
+    token.direcao = direcao;
     return {};
   },
 
