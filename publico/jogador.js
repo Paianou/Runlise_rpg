@@ -1721,6 +1721,15 @@ const Jogador = {
 
         /* Linhas de ataque e de recurso no formulário: relê o que foi
            digitado ANTES de redesenhar, senão o redesenho apagaria. */
+        /* Os espaços de magia pela tabela do SRD, com a classe e o nível
+           que estão no formulário agora (lerFormulario antes). */
+        case 'espacos-tabela': {
+          self.lerFormulario();
+          const tabela = Ficha.espacosPelaTabela(self.rascunho.ficha);
+          document.querySelectorAll('[data-espaco]').forEach(function (e) { e.value = tabela[e.dataset.espaco] || 0; });
+          break;
+        }
+
         case 'mais-linha': {
           self.lerFormulario();
           const lista = self.rascunho.ficha[alvo.dataset.lista];

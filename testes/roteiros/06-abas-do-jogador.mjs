@@ -75,7 +75,7 @@ await ana.js(`document.getElementById('invNome').value='Tocha'; document.getElem
 ok(await ana.js(`Conexao.visao.meuHeroi.ficha.itens.filter(i=>i.nome==='Tocha').length===1 && Conexao.visao.meuHeroi.ficha.itens.find(i=>i.nome==='Tocha').quantidade===8`), 'mesmo item avulso soma na quantidade (5 + 3 = 8)');
 await ana.js(`(()=>{const e=document.getElementById('moeda-po'); e.value='2000'; e.dispatchEvent(new Event('change',{bubbles:true}));})()`); await espera(300);
 ok(await ana.js(`Conexao.visao.meuHeroi.ficha.moedas.po===2000`), 'moedas guardadas ao sair do campo');
-ok(await ana.js(`(()=>{const f=Conexao.visao.meuHeroi.ficha; return Math.abs(Ficha.pesoTotal(f)-(5+0.5+3+4+18))<0.01 && Ficha.cargaMaxima(f)===75;})()`), 'peso: couro 5 + adaga 0,5 + escudo 3 + 8 tochas 4 + 2000 PO 18 = 30,5 kg; carga máx. FOR 10 × 7,5 = 75 kg');
+ok(await ana.js(`(()=>{const f=Conexao.visao.meuHeroi.ficha; return Math.abs(Ficha.pesoTotal(f)-(5+0.5+3+4+20))<0.01 && Ficha.cargaMaxima(f)===75;})()`), 'peso: couro 5 + adaga 0,5 + escudo 3 + 8 tochas 4 + 2000 PO 20 (SRD: 50 moedas = 1 lb = 0,5 kg) = 32,5 kg; carga máx. FOR 10 × 7,5 = 75 kg');
 await ana.foto('a2-inventario');
 
 /* ---- aba Anotações ---- */

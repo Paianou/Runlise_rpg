@@ -638,20 +638,29 @@ const UsoFicha = {
     secao.appendChild(criar('label.marcar-opcao', [prepara,
       document.createTextNode('Prepara magias a cada dia (clérigo, druida, mago, paladino)')]));
 
-    /* Os espaços vêm da tabela da classe no Livro do Jogador — não
-       estão no regras.js, então o jogador copia do livro. */
+    /* Os espaços vêm da tabela da classe no SRD (Ficha.espacosPelaTabela,
+       que lê ESPACOS_COMPLETO no regras.js). Ficha sem nenhum espaço
+       digitado já abre com os da tabela; "Preencher pela tabela" refaz
+       a conta depois de mudar classe ou nível. Os campos continuam
+       editáveis: um talento ou item mágico pode dar espaços a mais. */
+    const vazios = NIVEIS_MAGIA.every(function (n) { return !(Number(f.espacos[n]) > 0); });
+    const pelaTabela = Ficha.espacosPelaTabela(f);
     const espacos = criar('div.espacos-form');
     NIVEIS_MAGIA.forEach(function (n) {
       const entrada = document.createElement('input');
       entrada.type = 'number';
       entrada.min = 0;
       entrada.max = 9;
-      entrada.value = Number(f.espacos[n]) || 0;
+      entrada.value = vazios ? (pelaTabela[n] || 0) : (Number(f.espacos[n]) || 0);
       entrada.dataset.espaco = n;
       entrada.setAttribute('aria-label', 'Espaços de ' + n + 'º nível');
       espacos.appendChild(criar('label.espaco-form', [criar('span', n + 'º'), entrada]));
     });
-    secao.appendChild(criar('div', [criar('div.titulo-grupo', 'Espaços de magia por nível (veja a tabela da sua classe)'), espacos]));
+    secao.appendChild(criar('div', [
+      criar('div.titulo-grupo', 'Espaços de magia por nível'),
+      espacos,
+      criarBotao('mini-botao', 'espacos-tabela', 'tabelas', 'Preencher pela tabela da classe')
+    ]));
 
     /* As magias: as do Compêndio, marcáveis. As da classe escrita na
        ficha vêm primeiro — o resto continua disponível (há classes e

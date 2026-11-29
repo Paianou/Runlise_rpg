@@ -519,17 +519,25 @@ function acharMonstro(nome) {
 /* ---------- Regras de condições ----------
    O texto é NOSSO (escrito aqui), nunca digitado por um jogador — por
    isso algumas usam <strong> com segurança. */
+/* As 15 do SRD 5.1 (Appendix PH-A: Conditions), com os nomes da
+   tradução pt-BR do SRD. O texto é um resumo nosso, mas cada efeito
+   da lista do SRD está nele — testes/srd/ confere que nenhuma falta. */
 const CONDICOES = {
-  Agarrado:    'Deslocamento vira 0. Termina se o agarrador ficar incapacitado ou a criatura for afastada do alcance.',
-  Amedrontado: 'Desvantagem em testes e ataques enquanto enxergar a fonte do medo. Não pode se aproximar dela de bom grado.',
-  Caído:       'Só rasteja. Desvantagem nos ataques dela; ataques a até 1,5m contra ela têm vantagem, os demais, desvantagem.',
-  Cego:        'Falha em qualquer teste que exija visão. Ataques dela têm desvantagem; ataques contra ela, vantagem.',
-  Enfeitiçado: 'Não ataca quem a enfeitiçou. Quem enfeitiçou tem vantagem em testes sociais com ela.',
-  Envenenado:  'Desvantagem em ataques e em testes de habilidade.',
-  Inconsciente: 'Incapacitada, cai no chão e larga o que segura. Ataques a até 1,5m são <strong>críticos automáticos</strong>.',
-  Invisível:   'Não pode ser vista sem magia ou sentido especial. Ataques dela têm vantagem; contra ela, desvantagem.',
-  Paralisado:  'Incapacitado, não se move nem fala. Falha automaticamente em salvaguardas de FOR e DES. Ataques a até 1,5m são <strong>críticos automáticos</strong>.',
-  Surdo:       'Falha em qualquer teste que exija audição.'
+  Agarrado:    'Deslocamento vira 0 e não recebe bônus de deslocamento. Termina se o agarrador ficar incapacitado ou se um efeito tirar a criatura do alcance dele.',
+  Amedrontado: 'Desvantagem em testes de habilidade e jogadas de ataque enquanto a fonte do medo estiver à vista. Não pode se aproximar dela de bom grado.',
+  Atordoado:   'Incapacitado, não se move e só fala hesitante. Falha automaticamente em salvaguardas de FOR e DES. Ataques contra ele têm vantagem.',
+  Caído:       'Só rasteja, a não ser que se levante (o que encerra a condição). Desvantagem nos ataques dele; ataques a até 1,5 m contra ele têm vantagem, os de mais longe, desvantagem.',
+  Cego:        'Não enxerga e falha em qualquer teste que dependa de visão. Ataques dele têm desvantagem; ataques contra ele, vantagem.',
+  Enfeitiçado: 'Não pode atacar quem o enfeitiçou nem mirá-lo com habilidades ou magias nocivas. Quem enfeitiçou tem vantagem em testes de interação social com ele.',
+  Envenenado:  'Desvantagem em jogadas de ataque e em testes de habilidade.',
+  Exaustão:    'Em seis níveis, que se acumulam: 1 desvantagem em testes de habilidade; 2 deslocamento pela metade; 3 desvantagem em ataques e salvaguardas; 4 PV máximo pela metade; 5 deslocamento 0; 6 morte. Um descanso longo, com comida e água, tira um nível.',
+  Impedido:    'Deslocamento vira 0 e não recebe bônus de deslocamento. Ataques dele têm desvantagem; ataques contra ele, vantagem. Desvantagem em salvaguardas de DES.',
+  Incapacitado: 'Não pode realizar ações nem reações.',
+  Inconsciente: 'Incapacitado, não se move nem fala, não percebe o que acontece em volta. Larga o que segura e cai. Falha automaticamente em salvaguardas de FOR e DES. Ataques contra ele têm vantagem, e os feitos a até 1,5 m são <strong>críticos automáticos</strong>.',
+  Invisível:   'Não pode ser visto sem magia ou sentido especial; para se esconder, conta como área de escuridão total (mas ruído e rastros o denunciam). Ataques dele têm vantagem; contra ele, desvantagem.',
+  Paralisado:  'Incapacitado, não se move nem fala. Falha automaticamente em salvaguardas de FOR e DES. Ataques contra ele têm vantagem, e os feitos a até 1,5 m são <strong>críticos automáticos</strong>.',
+  Petrificado: 'Vira pedra (e tudo o que veste e carrega), com o peso multiplicado por 10, e para de envelhecer. Incapacitado, não se move nem fala, não percebe o que acontece em volta. Ataques contra ele têm vantagem. Falha automaticamente em salvaguardas de FOR e DES. Resistência a todo dano; imune a veneno e doença (os que já tinha ficam suspensos).',
+  Surdo:       'Não ouve e falha em qualquer teste que dependa de audição.'
 };
 
 
