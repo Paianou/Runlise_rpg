@@ -2,9 +2,17 @@
    testes/srd/auditar.mjs — confere as regras da mesa contra o SRD 5.1
 
    COMO USAR (na pasta minha-mesa):
-     node testes/srd/auditar.mjs <pasta-do-5e-database>
-   A pasta é um clone de github.com/5e-bits/5e-database (fica FORA do
-   repositório). Gera testes/saida/srd/auditoria.md com cada divergência.
+     node testes/srd/auditar.mjs                 contra testes/srd/referencia.json
+     node testes/srd/auditar.mjs <5e-database>   contra o banco inteiro
+   O banco é um clone de github.com/5e-bits/5e-database (fica FORA do
+   repositório). A referencia.json é o recorte dele que o site usa
+   (testes/srd/extrair-referencia.mjs a gera) — é ela que o npm test usa,
+   pelo testes/acoes/srd.test.cjs. Gera testes/saida/srd/auditoria.md.
+
+   DOIS TIPOS DE APONTAMENTO
+     divergência   o site diz uma coisa e o SRD outra: o teste FALHA
+     nota          decidido ou para ler (a compra de pontos, que não é
+                   do SRD; o texto de cada condição): o teste passa
 
    NÃO MUDA NADA. Só lê o regras.js, o dados.js e o ficha.js da mesa e
    compara com os dados do SRD (src/2014/en, regras de 2014), item por
@@ -21,11 +29,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as G from './glossario.mjs';
 
-const pasta = process.argv[2];
-if (!pasta) { console.log('uso: node testes/srd/auditar.mjs <pasta-do-5e-database>'); process.exit(1); }
+const pasta = process.argv[2] && !/srd\.test/.test(process.argv[1]) ? process.argv[2] : null;
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const SRD = (nome) => JSON.parse(readFileSync(path.join(pasta, 'src', '2014', 'en', '5e-SRD-' + nome + '.json'), 'utf8'));
-const SRD_PT = (nome) => JSON.parse(readFileSync(path.join(pasta, 'src', '2014', 'pt-BR', '5e-SRD-' + nome + '.json'), 'utf8'));
+/* Do banco inteiro, ou do recorte (referencia.json). */
+const REFERENCIA = pasta ? null : JSON.parse(readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'referencia.json'), 'utf8'));
+const SRD = (nome) => REFERENCIA ? REFERENCIA.en[nome] : JSON.parse(readFileSync(path.join(pasta, 'src', '2014', 'en', '5e-SRD-' + nome + '.json'), 'utf8'));
+const SRD_PT = (nome) => REFERENCIA ? REFERENCIA['pt-BR'][nome] : JSON.parse(readFileSync(path.join(pasta, 'src', '2014', 'pt-BR', '5e-SRD-' + nome + '.json'), 'utf8'));
 
 /* ---- carrega os arquivos da mesa (scripts de navegador) num escopo só ---- */
 function carregar(arquivos, nomes, extra) {
@@ -41,7 +50,10 @@ const Ficha = F.Ficha;
 
 const relatorio = [];
 const secao = (titulo) => relatorio.push('', '## ' + titulo, '');
-const achado = (onde, texto) => { relatorio.push('- **' + onde + '** — ' + texto); total++; };
+export const divergencias = [];
+export const notas = [];
+const achado = (onde, texto) => { relatorio.push('- **' + onde + '** — ' + texto); divergencias.push(onde + ' — ' + texto); total++; };
+const nota = (onde, texto) => { relatorio.push('- _(nota)_ **' + onde + '** — ' + texto); notas.push(onde + ' — ' + texto); };
 let total = 0;
 
 /* ERROS DO 5e-database, conferidos no PDF oficial do SRD 5.1
@@ -70,7 +82,7 @@ for (const m of R.MAGIAS) {
   if (G.ESCOLAS[m.escola] !== escolaSrd) achado(m.nome, 'escola "' + m.escola + '" no site; ' + escolaSrd + ' no SRD');
   const tempo = TEMPOS[s.casting_time];
   if (tempo && !String(m.tempo).toLowerCase().startsWith(tempo)) achado(m.nome, 'tempo de conjuração "' + m.tempo + '" no site; "' + s.casting_time + '" no SRD');
-  if (s.ritual && !/ritual/i.test(m.tempo + m.texto)) achado(m.nome, 'é RITUAL no SRD; o site não diz');
+  if (s.ritual && !m.ritual && !/ritual/i.test(m.tempo + m.texto)) achado(m.nome, 'é RITUAL no SRD; o site não diz');
   /* alcance */
   const alcanceSrd = s.range;
   if (/^Self/.test(alcanceSrd)) { if (!/pessoal/i.test(m.alcance)) achado(m.nome, 'alcance "' + m.alcance + '"; no SRD é "' + alcanceSrd + '" (pessoal)'); }
@@ -147,7 +159,7 @@ for (const m of R.BESTIARIO) {
   const contaSite = (t) => (t ? String(t).split(/[,;]| e /).filter((x) => x.trim()).length : 0);
   const textoSrd = JSON.stringify([s.damage_resistances, s.damage_immunities]);
   const textoSite = String(m.resistencias || '') + ' ' + String(m.imunidades || '');
-  if (/silvered/.test(textoSrd) && !/pratead/i.test(textoSite)) achado(m.nome, 'o SRD exige arma PRATEADA para ignorar a resistência (que não sejam prateadas); o site não diz');
+  if (/silvered/.test(textoSrd) && !/prata|pratead/i.test(textoSite)) achado(m.nome, 'o SRD exige arma PRATEADA para ignorar a resistência (que não sejam prateadas); o site não diz');
   if (/adamantine/.test(textoSrd) && !/adamantin/i.test(textoSite)) achado(m.nome, 'o SRD fala de adamantina; o site não');
   if (conta(s.damage_vulnerabilities) !== contaSite(m.vulnerabilidades)) achado(m.nome, 'vulnerabilidades: SRD ' + JSON.stringify(s.damage_vulnerabilities) + '; site "' + (m.vulnerabilidades || '') + '"');
   if (conta(s.damage_immunities) !== contaSite(m.imunidades)) achado(m.nome, 'imunidades a dano: SRD ' + JSON.stringify(s.damage_immunities) + '; site "' + (m.imunidades || '') + '"');
@@ -224,7 +236,7 @@ const CONDICOES_PT = SRD_PT('Conditions'), CONDICOES_EN = SRD('Conditions');
 for (const c of CONDICOES_EN) {
   const pt = CONDICOES_PT.find((x) => x.index === c.index).name;
   if (!CONDICOES[pt]) achado(pt, 'não está na lista do site (dados.js, CONDICOES)');
-  else achado(pt, 'texto do site, para conferir com o SRD (' + c.desc.length + ' itens no SRD): "' + CONDICOES[pt].replace(/<[^>]+>/g, '') + '"');
+  else nota(pt, 'texto do site, para ler junto do SRD (' + c.desc.length + ' itens no SRD): "' + CONDICOES[pt].replace(/<[^>]+>/g, '') + '"');
 }
 secao('Classes: dado de vida');
 for (const c of SRD('Classes')) {
@@ -278,14 +290,34 @@ for (const [armadura, des, esperado] of cas) {
 }
 /* compra de pontos e conjunto padrão: não estão no SRD 5.1 */
 const regrasTexto = JSON.stringify(SRD('Rules')) + JSON.stringify(SRD('Rule-Sections'));
-if (!/27 points|point.buy/i.test(regrasTexto)) achado('Compra de pontos (27 pontos)', 'NÃO está no SRD 5.1 (é do Livro do Jogador, cap. 1). A regra em si é uma mecânica; decidir se fica.');
-if (!/15, 14, 13, 12, 10, 8/.test(regrasTexto)) achado('Conjunto padrão (15, 14, 13, 12, 10, 8)', 'NÃO está no SRD 5.1 (Livro do Jogador, cap. 1). Decidir se fica.');
-/* espaços de magia: o site não calcula (o jogador digita) */
-achado('Espaços de magia', 'o site não calcula: o jogador digita quantos tem. O SRD tem a tabela de cada classe por nível (5e-SRD-Levels) — dá para preencher sozinho.');
+const flags = (SRD('Rules')[0] || {});
+if (flags.temCompraDePontos !== undefined && (flags.temCompraDePontos || flags.temConjuntoPadrao)) achado('Regras', 'o SRD passou a ter compra de pontos ou conjunto padrão: rever a nota');
+/* Decidido com o Thiago em 2026-11-29: ficam (mecânica, sem texto
+   copiado) — anotado no regras.js. Por isso é nota, não divergência. */
+if (!/27 points|point.buy/i.test(regrasTexto)) nota('Compra de pontos (27 pontos)', 'não está no SRD 5.1 (é do Livro do Jogador, cap. 1); fica, por decisão.');
+if (!/15, 14, 13, 12, 10, 8/.test(regrasTexto)) nota('Conjunto padrão (15, 14, 13, 12, 10, 8)', 'não está no SRD 5.1 (Livro do Jogador, cap. 1); fica, por decisão.');
+/* espaços de magia: a tabela do site (Ficha.espacosPelaTabela) contra
+   a de cada classe no SRD, nível 1 a 20 */
+for (const [pt, ing] of Object.entries(G.CLASSES)) {
+  for (let n = 1; n <= 20; n++) {
+    const s = NIVEIS.find((x) => x.class.name === ing && x.level === n && !x.subclass);
+    const sc = s && s.spellcasting;
+    const esperado = {};
+    if (sc) for (let k = 1; k <= 9; k++) if (sc['spell_slots_level_' + k]) esperado[k] = sc['spell_slots_level_' + k];
+    const site = Ficha.espacosPelaTabela(ficha({ classe: pt, nivel: n }));
+    const igual = JSON.stringify(Object.keys(esperado).sort().map((k) => [k, esperado[k]])) === JSON.stringify(Object.keys(site).sort().map((k) => [k, site[k]]));
+    if (!igual) achado('Espaços de magia (' + pt + ' ' + n + ')', 'site ' + JSON.stringify(site) + '; SRD ' + JSON.stringify(esperado));
+  }
+}
+/* multiclasse (SRD, "Multiclass Spellcaster"): mago 3 + paladino 4 = conjurador 5 */
+{
+  const site = Ficha.espacosPelaTabela(ficha({ classe: 'Mago', nivel: 3, classe2: 'Paladino', nivel2: 4 }));
+  if (JSON.stringify(site) !== JSON.stringify({ 1: 4, 2: 3, 3: 2 })) achado('Espaços de magia (multiclasse)', 'mago 3 / paladino 4: ' + JSON.stringify(site) + '; o SRD dá a linha do conjurador de nível 5 (4, 3, 2)');
+}
 
 
 /* =================================================================== o relatório */
 const saida = path.join(RAIZ, 'testes', 'saida', 'srd');
 mkdirSync(saida, { recursive: true });
-writeFileSync(path.join(saida, 'auditoria.md'), ['# Auditoria das regras contra o SRD 5.1', '', 'Gerada por `testes/srd/auditar.mjs` em ' + new Date().toISOString().slice(0, 10) + '. ' + total + ' apontamentos.'].concat(relatorio).join('\n') + '\n');
-console.log(total + ' apontamentos → testes/saida/srd/auditoria.md');
+writeFileSync(path.join(saida, 'auditoria.md'), ['# Auditoria das regras contra o SRD 5.1', '', 'Gerada por `testes/srd/auditar.mjs` em ' + new Date().toISOString().slice(0, 10) + '. ' + total + ' divergências, ' + notas.length + ' notas.'].concat(relatorio).join('\n') + '\n');
+if (/auditar\.mjs$/.test(process.argv[1] || '')) console.log(total + ' divergências, ' + notas.length + ' notas → testes/saida/srd/auditoria.md');

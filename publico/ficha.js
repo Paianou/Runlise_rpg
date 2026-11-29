@@ -297,6 +297,44 @@ const Ficha = {
     return this.proficiencia(f) + this.mod(f, f.atributoMagia);
   },
 
+  /* Os espaços de magia que a TABELA do SRD dá para as classes da
+     ficha (ver ESPACOS_COMPLETO no regras.js): { 1: 4, 2: 3, ... }.
+     Classe que não conjura, ou escrita de um jeito que a lista não
+     reconhece, não conta. */
+  espacosPelaTabela: function (f) {
+    function tipo(classe) {
+      const raiz = semAcento(String(classe || '').trim()).split(/\s+/)[0].replace(/[ao]$/, '');
+      const casa = function (lista) { return lista.some(function (c) { return semAcento(c).replace(/[ao]$/, '') === raiz; }); };
+      if (!raiz) return null;
+      if (casa(CONJURADORES.completo)) return 'completo';
+      if (casa(CONJURADORES.meio)) return 'meio';
+      if (casa(CONJURADORES.pacto)) return 'pacto';
+      return null;
+    }
+    const classes = [[tipo(f.classe), Number(f.nivel) || 1]];
+    if (f.classe2) classes.push([tipo(f.classe2), Number(f.nivel2) || 0]);
+    const espacos = {};
+    const conjuradoras = classes.filter(function (c) { return c[0] === 'completo' || c[0] === 'meio'; });
+    let nivelConjurador = 0;
+    if (conjuradoras.length === 1 && conjuradoras[0][0] === 'meio') {
+      /* Só um meio-conjurador: a tabela dele (metade, para CIMA, do 2º nível em diante). */
+      nivelConjurador = conjuradoras[0][1] >= 2 ? Math.ceil(conjuradoras[0][1] / 2) : 0;
+    } else {
+      /* Um conjurador completo, ou multiclasse: completo + metade (para baixo) do meio. */
+      conjuradoras.forEach(function (c) { nivelConjurador += c[0] === 'completo' ? c[1] : Math.floor(c[1] / 2); });
+    }
+    const linha = ESPACOS_COMPLETO[Math.min(20, nivelConjurador)];
+    if (linha) linha.forEach(function (quantos, i) { espacos[i + 1] = quantos; });
+    /* O pacto do bruxo soma por cima (no SRD é uma reserva à parte, que
+       volta no descanso curto; aqui os espaços ficam juntos). */
+    classes.forEach(function (c) {
+      if (c[0] !== 'pacto' || !ESPACOS_PACTO[c[1]]) return;
+      const pacto = ESPACOS_PACTO[c[1]];
+      espacos[pacto[1]] = (espacos[pacto[1]] || 0) + pacto[0];
+    });
+    return espacos;
+  },
+
   /* Quantos espaços sobram num nível. */
   espacosLivres: function (f, nivel) {
     const total = Number((f.espacos || {})[nivel]) || 0;
@@ -326,12 +364,14 @@ const Ficha = {
     return this.valor(f, 'for') * 7.5;
   },
 
-  /* 50 moedas pesam 1 libra (≈ 0,45 kg) — de qualquer metal. Parece
-     detalhe, mas 2.000 PO de um tesouro pesam 18 kg. */
+  /* SRD 5.1, "Coins": 50 moedas pesam 1 libra — de qualquer metal. Com
+     a conversão do site inteiro (1 libra = 0,5 kg, a mesma das armas e
+     da carga máxima), são 0,5 kg. Parece detalhe, mas 2.000 PO de um
+     tesouro pesam 20 kg. */
   pesoMoedas: function (f) {
     const m = f.moedas || {};
     const total = ['pl', 'po', 'pe', 'pp', 'pc'].reduce(function (soma, k) { return soma + (Number(m[k]) || 0); }, 0);
-    return total / 50 * 0.45;
+    return total / 50 * 0.5;
   },
 
   pesoTotal: function (f) {
@@ -349,12 +389,26 @@ const Ficha = {
 
 
   /* ---------- Magias preparadas ----------
-     Clérigo, druida e mago (e o paladino, pela metade do nível)
-     preparam a cada dia uma parte das magias que conhecem: atributo
-     de conjuração + nível, no mínimo 1. A ficha mostra o limite; o
-     jogador decide quais. */
+     SRD 5.1, "Preparing and Casting Spells" de cada classe: clérigo,
+     druida e mago preparam modificador do atributo + NÍVEL NA CLASSE;
+     o paladino, modificador + METADE do nível de paladino (para
+     baixo). No mínimo 1. Com multiclasse ("Multiclassing", Spellcasting),
+     cada classe prepara pela sua lista e o seu nível — conta o nível
+     da classe que prepara, não o do personagem. A ficha mostra o
+     limite; o jogador decide quais. */
   limitePreparadas: function (f) {
-    return Math.max(1, this.mod(f, f.atributoMagia) + this.nivelTotal(f));
+    const classes = [[f.classe, Number(f.nivel) || 1]];
+    if (f.classe2) classes.push([f.classe2, Number(f.nivel2) || 0]);
+    let nivel = 0;
+    classes.forEach(function (par) {
+      const raiz = semAcento(String(par[0] || '').trim()).split(/\s+/)[0].replace(/[ao]$/, '');
+      if (raiz === 'paladin') nivel += Math.floor(par[1] / 2);
+      else if (['clerig', 'druid', 'mag'].indexOf(raiz) !== -1) nivel += par[1];
+    });
+    /* Classe que a lista não reconhece (escrita à mão): o nível total,
+       como antes — melhor um limite generoso que nenhum. */
+    if (!nivel) nivel = this.nivelTotal(f);
+    return Math.max(1, this.mod(f, f.atributoMagia) + nivel);
   },
 
 
