@@ -125,6 +125,11 @@ const Mesa3D = {
                       { id, nome, tipo, col, lin, modelo, arquivo, escala,
                         celulas, direcao, selecionada }
        podeMover      true: dá para arrastar e girar (o Mestre)
+       podeArrastar   fn(id) → true/false: QUAL figura (o jogador: só a
+                      dele, e só quando pode andar). Sem ela, todas.
+       aoPegar        fn(): começou um arrasto (o jogador avisa a tela
+                      para não redesenhar no meio do gesto)
+       aoSoltar       fn(): terminou
        aoSelecionar   fn(id ou null)
        aoMover        fn(id, col, lin)
        aoGirar        fn(id, +1/-1)
@@ -682,10 +687,16 @@ const Mesa3D = {
       return { col: Math.floor(alvo.x), lin: Math.floor(alvo.z) };
     }
 
+    function pode(id) {
+      if (!self.opcoes.podeMover) return false;
+      return self.opcoes.podeArrastar ? !!self.opcoes.podeArrastar(id) : true;
+    }
+
     this.canvas.addEventListener('pointerdown', function (evento) {
       if (evento.button !== 0 || !self.opcoes.podeMover) return;
       const id = figuraSob(evento);
-      if (id === null) return;
+      if (id === null || !pode(id)) return;
+      if (self.opcoes.aoPegar) self.opcoes.aoPegar();
       const figura = self.figuras.get(id);
       self.arrasto = { id: id, col: null, lin: null, deslocou: false, celulas: figura ? figura.celulas : 1 };
       self.controles.enabled = false;        /* o arrasto é da figura, não da câmera */
@@ -717,6 +728,7 @@ const Mesa3D = {
       self.controles.enabled = true;
       self.canvas.style.cursor = '';
       try { self.canvas.releasePointerCapture(evento.pointerId); } catch (erro) { /* já soltou */ }
+      if (self.opcoes.aoSoltar) self.opcoes.aoSoltar();
       if (a.deslocou && a.col !== null) {
         if (self.opcoes.aoMover) self.opcoes.aoMover(a.id, a.col, a.lin);
       } else if (self.opcoes.aoSelecionar) {
@@ -731,7 +743,7 @@ const Mesa3D = {
     this.canvas.addEventListener('contextmenu', function (evento) {
       if (!self.opcoes.podeMover) return;
       const id = figuraSob(evento);
-      if (id === null) return;
+      if (id === null || !pode(id)) return;
       evento.preventDefault();
       if (self.opcoes.aoGirar) self.opcoes.aoGirar(id, 1);
     });

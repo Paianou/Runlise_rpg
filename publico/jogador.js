@@ -1668,6 +1668,12 @@ const Jogador = {
           break;
         }
 
+        case 'ver-3d-jogador':
+          MesaJogador.em3D = !MesaJogador.em3D;
+          try { localStorage.setItem('plainus:mapa-3d', MesaJogador.em3D ? '1' : '0'); } catch (erro) { /* fica só nesta aba */ }
+          self.render();
+          break;
+
         case 'alternar-aviso-vez':
           Layout.recado(AvisoVez.alternar()
             ? 'Aviso da vez ligado: um sino quando chegar a sua vez.'
@@ -1858,6 +1864,12 @@ const Jogador = {
     document.getElementById('principal').addEventListener('submit', function (evento) {
       evento.preventDefault();
       if (evento.target.id === 'formMeuNome') self.salvarMeuNome();
+    });
+
+    /* O mesa3d.js é um módulo: chega depois da primeira tela. Quando
+       chegar, a aba Mesa ganha o botão "Ver em 3D". */
+    document.addEventListener('runlise:mesa3d', function () {
+      if (!self.ocupado() && Conexao.visao) self.render();
     });
 
     /* Chegou uma visão nova do servidor (o Mestre mexeu na mesa, alguém
