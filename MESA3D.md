@@ -109,7 +109,7 @@ cor e base, e um dia imagem → figura).
 | 3 | Calibração da grade (`grade.js`, `mapas.js`, `modelo.js`, `acoes.js`) | A grade bate com a imagem; detecção automática | **feito** (2026-11-11) |
 | 4 | `figuras/` + `catalogo.js` | Os modelos, com a licença conferida | **feito** (2026-11-12): 9 figuras KayKit CC0, 230–370 KB cada |
 | 5 | Figuras no `mesa3d.js` + `direcao`/`modelo`/`tamanho` nas ações | Figuras em pé, arrastar, girar, em tempo real | **feito** (2026-11-18), pelo Mestre |
-| 6 | Jogador em 3D (`jogador-mesa.js`) | A própria figura, na vez dele | |
+| 6 | Jogador em 3D (`jogador-mesa.js`) | A própria figura, na vez dele | **feito** (2026-11-29) |
 | 7 | Escolha da figura (ficha, bestiário) | O jogador escolhe a sua; o Mestre, as dos monstros | |
 | 8 | Luz, sombras, celular, "reduzir movimento" | Acabamento e testes em roteiro | |
 
@@ -155,3 +155,18 @@ foto de qualquer arquivo para a Oficina.
   só. O 3D ocupa 2 × 2 / 3 × 3.
 - O roteiro 28 tem uma checagem que falha às vezes com a máquina ocupada
   (já documentado nele); sozinho, passa.
+
+## Notas da fase 6 (o jogador em 3D)
+
+- A aba Mesa do jogador tem "Ver em 3D" (mesma preferência do Mestre,
+  `plainus:mapa-3d`). Ele arrasta SÓ a própria figura (`podeArrastar`), e
+  no combate só na vez dele; gira com o botão direito (ação nova do
+  jogador `virarMinhaFigura`, com a mesma regra de vez do andar).
+- O modelo de cada figura é resolvido NO SERVIDOR (`visao.js`,
+  `figuraDoToken`): o jogador não recebe o heroiId dos outros, então não
+  teria como sugerir pela classe deles. A visão manda também `cena.grade`.
+- Enquanto arrasta, `MesaJogador.arrastando` segura o redesenho da aba
+  (`aoPegar`/`aoSoltar` do mesa3d.js).
+- Roteiro `testes/roteiros/38-mesa-3d.mjs` cobre as fases 5 e 6 (Mestre e
+  jogadora, arrastar de verdade com o mouse, vez no combate, recusa do
+  servidor, 2D de volta).

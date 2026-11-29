@@ -191,6 +191,25 @@ function cenaEmJogo(estado) {
    usa para deixar arrastar só esse. As áreas vão todas (a bola de fogo
    é para a mesa ver), cada uma com o nome de quem marcou e se é a
    "minha" — o dono em si (o id do jogador) fica aqui. */
+/* A figura de cada token, já RESOLVIDA aqui no servidor: o modelo
+   escolhido pelo Mestre, ou o sugerido pela classe do herói (ou pelo
+   nome do monstro). É o servidor que sabe de quem é cada token — o
+   jogador não recebe o heroiId dos outros, então não teria como
+   sugerir pela classe deles. O catálogo é procurado na hora (no Node,
+   por require; no navegador, a página o carrega). */
+const CATALOGO_NODE = (typeof require === 'function' && typeof module !== 'undefined')
+  ? require('./figuras/catalogo.js').CATALOGO_FIGURAS : null;
+function catalogoDeFiguras() {
+  return CATALOGO_NODE || (typeof CATALOGO_FIGURAS !== 'undefined' ? CATALOGO_FIGURAS : null);
+}
+function figuraDoToken(estado, t) {
+  if (t.modelo) return t.modelo;
+  const catalogo = catalogoDeFiguras();
+  if (!catalogo) return undefined;
+  const heroi = t.heroiId ? (estado.herois || []).find(function (h) { return h.id === t.heroiId; }) : null;
+  return catalogo.sugerir(t, heroi);
+}
+
 function cenaPublica(estado, meu, jogadorId) {
   const cena = cenaEmJogo(estado);
   if (!cena) return null;
@@ -200,6 +219,8 @@ function cenaPublica(estado, meu, jogadorId) {
     colunas: cena.colunas, linhas: cena.linhas,
     paredes: cena.paredes.map(function (p) { return p.slice(); }),
     imagem: cena.imagem,
+    /* A calibração da grade (fase 3): sem ela, o 3D esticaria a imagem. */
+    grade: cena.grade,
     marcadores: [],
     areas: (cena.areas || []).map(function (a) {
       return { id: a.id, x: a.x, y: a.y, raio: a.raio, nome: a.nome, minha: a.dono === donoDaArea(jogadorId) };
@@ -208,7 +229,7 @@ function cenaPublica(estado, meu, jogadorId) {
       return { id: t.id, nome: t.nome, inicial: t.inicial, tipo: t.tipo, col: t.col, lin: t.lin, meu: !!(meu && t.heroiId === meu.id),
         /* A figura (fase 5). O heroiId NÃO vai: o jogador só sabe qual é o
            dele (meu); de quem são os outros é do Mestre. */
-        modelo: t.modelo, direcao: t.direcao, tamanho: t.tamanho };
+        modelo: figuraDoToken(estado, t), direcao: t.direcao, tamanho: t.tamanho };
     })
   };
 }
@@ -424,6 +445,26 @@ const ACOES_JOGADOR = {
   /* Marcar a própria área na cena em jogo — uma por pessoa; marcar de
      novo muda a sua. O que é uma área válida (centro, raio) é a regra
      do modelo.js, a mesma do Mestre. O nome na etiqueta é o do herói. */
+  /* Girar a própria figura (fase 6): só a sua, e no combate só na sua
+     vez — a mesma regra de andar. passo +1 (horário) ou -1. */
+  virarMinhaFigura: function (estado, sessao, dados) {
+    if (sessao.papel !== 'jogador') return { erro: 'Só jogador.' };
+    const meu = (estado.herois || []).find(function (h) { return h.dono === sessao.jogadorId; });
+    if (!meu) return { erro: 'Você ainda não tem personagem nesta campanha.' };
+    const cena = cenaEmJogo(estado);
+    const token = cena && (cena.tokens || []).find(function (t) { return t.heroiId === meu.id; });
+    if (!token) return { erro: 'Seu personagem ainda não está no mapa. Peça ao Mestre.' };
+    const combate = estado.combate;
+    const lista = (combate && combate.combatentes) || [];
+    if (combate && combate.ativo && lista.some(function (c) { return c.heroiId === meu.id; })) {
+      const vez = lista.find(function (x) { return !x.agiu && x.pv > 0; });
+      if (!vez || vez.heroiId !== meu.id) return { erro: 'No combate, você se vira na sua vez.' };
+    }
+    const passo = Number(dados.passo) === -1 ? -1 : 1;
+    token.direcao = ((Number.isInteger(token.direcao) ? token.direcao : 0) + passo + 8) % 8;
+    return {};
+  },
+
   marcarMinhaArea: function (estado, sessao, dados) {
     if (sessao.papel !== 'jogador') return { erro: 'Só jogador.' };
     const cena = cenaEmJogo(estado);

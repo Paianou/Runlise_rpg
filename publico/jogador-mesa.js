@@ -61,6 +61,11 @@ const MesaJogador = {
   modoArea: false,
   raioArea: 6,
 
+  /* A mesa em 3D (mesa3d.js) ligada ou desligada — escolha de quem
+     olha, guardada no navegador (a mesma chave do Mestre: quem gosta do
+     3D gosta nas duas telas). Nasce desligada: o 2D é o plano B. */
+  em3D: (function () { try { return localStorage.getItem('plainus:mapa-3d') === '1'; } catch (erro) { return false; } })(),
+
   montarCena: function (cena, meu, combate) {
     const cartao = criar('div.cartao', [criarComIcone('h2', 'mapa', cena ? cena.nome : 'A cena', 16)]);
 
@@ -81,13 +86,31 @@ const MesaJogador = {
     /* O seu token aparece destacado: "você está aqui". */
     const planta = Planta.desenhar(cena, { destacar: meu ? meu.nome : null, andar: andar });
     mapa.appendChild(planta);
+
+    /* Ver em 3D: o botão só existe quando o mesa3d.js chegou (é um módulo,
+       roda depois da página) e o navegador tem WebGL. */
+    const tem3D = typeof window.Mesa3D !== 'undefined' && Mesa3D.disponivel() && typeof CATALOGO_FIGURAS !== 'undefined';
+    if (tem3D) {
+      const botao3D = criarBotao('mini-botao', 'ver-3d-jogador', 'olho', this.em3D ? 'Ver em 2D' : 'Ver em 3D');
+      cartao.appendChild(criar('div.linha-botoes', [botao3D]));
+    }
+    const em3D = tem3D && this.em3D;
+    if (em3D) {
+      /* O SVG continua (o leitor de tela e o teclado usam), só não aparece. */
+      planta.setAttribute('hidden', '');
+      this.mostrar3D(mapa, cena, meuToken, andar);
+    } else if (typeof window.Mesa3D !== 'undefined') {
+      Mesa3D.esconder();
+    }
     if (cena.visibilidade) {
       mapa.appendChild(criar('div.mapa-faixa', [criar('span.mapa-selo', cena.visibilidade)]));
     }
     cartao.appendChild(mapa);
 
     let legenda = 'Quem move os tokens é o Mestre.';
-    if (andar) legenda = 'Arraste o seu token para andar — ou clique nele e use as setas.';
+    if (andar && em3D) legenda = 'Arraste a sua figura para andar; botão direito nela gira. Arraste o fundo para girar a mesa, a roda aproxima.';
+    else if (andar) legenda = 'Arraste o seu token para andar — ou clique nele e use as setas.';
+    else if (em3D) legenda = 'Arraste para girar a mesa, a roda aproxima, o botão direito desliza.';
     else if (meuToken) legenda = 'No combate, você anda na sua vez.';
     else if (meu) legenda = 'O Mestre ainda não pôs você no mapa.';
     cartao.appendChild(criar('p.dica.legenda-mapa-jogador', 'Cada quadrado tem 1,5 m. ' + legenda));
@@ -99,6 +122,45 @@ const MesaJogador = {
     return cartao;
   },
 
+
+  /* A mesa em 3D para o jogador: as mesmas figuras do Mestre (o modelo
+     já vem resolvido do servidor, visao.js), e só a SUA se arrasta —
+     quando pode andar. Soltar manda a mesma ação de sempre
+     (moverMeuToken), que o servidor confere: parede, casa ocupada, vez. */
+  mostrar3D: function (mapa, cena, meuToken, andar) {
+    const self = this;
+    const figuras = cena.tokens.map(function (t) {
+      const figura = CATALOGO_FIGURAS.porId(t.modelo) || CATALOGO_FIGURAS.porId(t.tipo === 'heroi' ? 'guerreiro' : 'esqueleto');
+      const tamanho = t.tamanho || 'medio';
+      return {
+        id: t.id, nome: t.nome, tipo: t.tipo, col: t.col, lin: t.lin,
+        modelo: figura.id, arquivo: figura.arquivo,
+        escala: CATALOGO_FIGURAS.escala(figura.id, tamanho),
+        celulas: CATALOGO_FIGURAS.tamanhos[tamanho].celulas,
+        direcao: t.direcao || 0,
+        /* "Você está aqui": a sua figura sempre com o anel aceso. */
+        selecionada: !!t.meu
+      };
+    });
+    Mesa3D.mostrar(mapa, cena, {
+      grade: true,
+      figuras: figuras,
+      podeMover: andar,
+      podeArrastar: function (id) { return !!meuToken && id === meuToken.id; },
+      selecionada: meuToken ? meuToken.id : null,
+      aoPegar: function () { self.arrastando = true; },
+      aoSoltar: function () { self.arrastando = false; },
+      aoSelecionar: function () { /* clicar na própria figura não muda nada */ },
+      aoMover: function (id, col, lin) {
+        enviarMeuToken(col, lin);
+        Jogador.render();
+      },
+      aoGirar: function (id, passo) {
+        Conexao.acaoJogador('virarMinhaFigura', { passo: passo });
+      },
+      aoPerder: function () { self.em3D = false; Jogador.render(); }
+    });
+  },
 
   /* O raio digitado, conferido: de 1,5 em 1,5 m, dentro dos limites
      (os mesmos do servidor — RAIO_AREA, no modelo.js). */
