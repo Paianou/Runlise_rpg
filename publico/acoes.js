@@ -245,6 +245,14 @@ const CATALOGO_NODE = (typeof require === 'function' && typeof module !== 'undef
 function catalogo() {
   return CATALOGO_NODE || (typeof CATALOGO_FIGURAS !== 'undefined' ? CATALOGO_FIGURAS : null);
 }
+/* A Névoa de Guerra (nevoa.js): a regra mora lá. No navegador, a página
+   carrega o nevoa.js antes deste arquivo; procurada na hora, como o
+   catálogo, para uma página sem ele não quebrar ao carregar. */
+const NEVOA_NODE = (typeof require === 'function' && typeof module !== 'undefined')
+  ? require('./nevoa.js') : null;
+function nevoa() {
+  return NEVOA_NODE || (typeof Nevoa !== 'undefined' ? Nevoa : null);
+}
 
 const COLUNAS = [5, 60];
 const LINHAS = [5, 40];
@@ -292,6 +300,7 @@ function paredesValidas(paredes, cena) {
    as paredes que passariam da borda e puxa para dentro os tokens e
    marcadores que ficariam fora — nada some sem aviso, só muda de casa. */
 function redimensionar(cena, colunas, linhas) {
+  const colunasAntes = cena.colunas, linhasAntes = cena.linhas;
   cena.paredes = cena.paredes
     .map(function (p) { return [p[0], p[1], Math.min(p[2], colunas - p[0]), Math.min(p[3], linhas - p[1])]; })
     .filter(function (p) { return p[2] > 0 && p[3] > 0; });
@@ -305,6 +314,20 @@ function redimensionar(cena, colunas, linhas) {
   });
   cena.colunas = colunas;
   cena.linhas = linhas;
+  /* A exploração acompanha: cada célula que continua existindo guarda o
+     que era; as novas nascem escondidas. */
+  if (cena.nevoa && nevoa()) nevoa().redimensionar(cena, colunasAntes, linhasAntes);
+}
+
+/* Revelar tudo (true) ou esconder tudo (false) na névoa de uma cena. */
+function encherNevoa(estado, dados, revelada) {
+  const cena = acharCena(estado, dados.cenaId);
+  if (!cena) return { erro: 'Cena não encontrada.' };
+  const N = nevoa();
+  if (!N) return { erro: 'A névoa não carregou. Recarregue a página.' };
+  if (!N.ativa(cena)) return { erro: 'A névoa está desligada nesta cena.' };
+  N.gravarExploracao(cena, N.criar(cena.colunas, cena.linhas, revelada));
+  return {};
 }
 
 /* Uma célula sem parede e sem token. Varre de dentro para fora,
@@ -371,6 +394,12 @@ function cenaValida(c) {
     cena.imagem = c.imagem;
     const grade = MODELO.gradeValida(c.grade);
     if (grade) cena.grade = grade;
+  }
+  /* A névoa volta com a cena: a exploração não se perde num "Desfazer".
+     Estragada, volta ligada e toda escondida (nevoa.js, conferir). */
+  if (c.nevoa !== undefined && nevoa()) {
+    const n = nevoa().conferir(c.nevoa, colunas, linhas);
+    if (n) cena.nevoa = n;
   }
   const dentro = function (x) { return { col: inteiro(x.col, 0, colunas - 1, 0), lin: inteiro(x.lin, 0, linhas - 1, 0) }; };
   cena.tokens = (Array.isArray(c.tokens) ? c.tokens : []).slice(0, 200).filter(function (t) { return t && idValido(t.id); }).map(function (t) {
@@ -925,6 +954,10 @@ const ACOES = {
         paredes: dados.contorno ? contorno(colunas, linhas) : [], tokens: [], marcadores: [], areas: [] };
       if (dados.imagem) cena.imagem = dados.imagem;
       if (grade) cena.grade = grade;
+      /* Toda cena nova nasce com a Névoa de Guerra ligada e TUDO
+         escondido: o Mestre revela o que a party vê. As cenas de antes
+         da névoa ficam sem ela até o Mestre ligar (ligarNevoa). */
+      if (nevoa()) cena.nevoa = nevoa().nova(colunas, linhas);
       estado.cenas.push(cena);
       estado.cenaAtual = cena.id;
       return { id: cena.id, nova: true };
@@ -980,6 +1013,58 @@ const ACOES = {
     if (!paredes) return { erro: 'Paredes inválidas.' };
     cena.paredes = paredes;
     return {};
+  },
+
+  /* ----- A Névoa de Guerra (nevoa.js) -----
+     Só o Mestre: estas ações estão no acoes.js, que o servidor só roda
+     para a sessão de Mestre (servidor/mesa.js). Nenhuma ação de jogador
+     mexe na névoa. */
+
+  /* Ligar ou desligar a névoa de uma cena. Ligar uma cena que nunca teve
+     névoa começa com tudo escondido; desligar GUARDA a exploração (ligar
+     de novo volta ao que estava). */
+  ligarNevoa: function (estado, dados) {
+    const cena = acharCena(estado, dados.cenaId);
+    if (!cena) return { erro: 'Cena não encontrada.' };
+    if (!nevoa()) return { erro: 'A névoa não carregou. Recarregue a página.' };
+    const ligar = dados.ativa === true;
+    if (!cena.nevoa) {
+      if (!ligar) return {};
+      cena.nevoa = nevoa().nova(cena.colunas, cena.linhas);
+      return { ativa: true };
+    }
+    cena.nevoa.ativa = ligar;
+    return { ativa: ligar };
+  },
+
+  /* Uma pincelada inteira, ao soltar: a MÁSCARA das células tocadas
+     (o navegador calcula a forma do pincel; aqui só se aplica). Mandar
+     a pincelada, e não a névoa inteira, deixa duas fontes (o Mestre e,
+     um dia, a visão automática) mudarem a exploração sem uma apagar a
+     outra. */
+  pintarNevoa: function (estado, dados) {
+    const cena = acharCena(estado, dados.cenaId);
+    if (!cena) return { erro: 'Cena não encontrada.' };
+    const N = nevoa();
+    if (!N) return { erro: 'A névoa não carregou. Recarregue a página.' };
+    if (!N.ativa(cena)) return { erro: 'A névoa está desligada nesta cena.' };
+    if (dados.modo !== 'revelar' && dados.modo !== 'esconder') return { erro: 'Revelar ou esconder?' };
+    if (!N.textoValido(dados.celulas)) return { erro: 'Pincelada inválida.' };
+    const pincelada = N.doTexto(dados.celulas, cena.colunas, cena.linhas);
+    if (!N.quantas(pincelada)) return { erro: 'A pincelada não tocou nenhuma célula.' };
+    N.gravarExploracao(cena, N.aplicar(N.exploracao(cena), dados.modo, pincelada));
+    return { celulas: N.quantas(pincelada) };
+  },
+
+  /* Revelar o mapa inteiro (a margem da imagem fora da grade aparece
+     quando TODA a grade está explorada). */
+  revelarTudo: function (estado, dados) {
+    return encherNevoa(estado, dados, true);
+  },
+
+  /* Limpar toda a exploração: a cena volta a ficar toda escondida. */
+  esconderTudo: function (estado, dados) {
+    return encherNevoa(estado, dados, false);
   },
 
   /* Token solto numa célula (ou levado ao centro). Fora da cena, encosta na borda. */

@@ -170,3 +170,35 @@ foto de qualquer arquivo para a Oficina.
 - Roteiro `testes/roteiros/38-mesa-3d.mjs` cobre as fases 5 e 6 (Mestre e
   jogadora, arrastar de verdade com o mouse, vez no combate, recusa do
   servidor, 2D de volta).
+
+## A Névoa de Guerra (plano e decisões, 2026-11-30)
+
+Decisões com o Thiago:
+
+- **A.** Toda cena nova nasce com a névoa ligada e tudo escondido. Cenas
+  antigas ficam sem névoa até o Mestre ligar (`ligarNevoa`).
+- **B.** Os jogadores sempre veem os heróis (o próprio e os aliados),
+  mesmo na névoa. Inimigos e NPCs em célula escondida NÃO são enviados.
+- **C.** A segurança só está completa quando a imagem original do mapa
+  não chegar ao jogador: o mapa é cortado em **ladrilhos**, e o jogador
+  só recebe os que tocam células exploradas. Etapa própria, obrigatória.
+- Nenhum dado de inimigo escondido sai para o jogador: nem token, nem
+  erro de servidor ("casa ocupada"), nem iniciativa, nem área.
+
+A regra mora em `publico/nevoa.js` (roda nos dois lados, não desenha).
+Duas camadas: **exploração** (salva em `cena.nevoa.exploradas`, um bit
+por célula em base64, até 400 letras) e **visão atual** (calculada,
+nunca salva; hoje, no modo manual, é a própria exploração). A visão
+automática, tochas e luz entram como fontes novas em `estadoDaVisao()`,
+usando `campoDeVisao()` (pronto e testado, ainda não ligado).
+Na dúvida, escondido: névoa estragada vira ligada e toda escondida.
+
+| # | Entrega | Estado |
+|---|---|---|
+| 1 | Regra (`nevoa.js`), ações `ligarNevoa`/`pintarNevoa`/`revelarTudo`/`esconderTudo`, redimensionar, Desfazer, backup | **feito** (2026-11-30) |
+| 2 | Filtro no `visao.js` (tokens, paredes, áreas, iniciativa, erros) | |
+| 3 | Desenho 2D (`planta.js`) | |
+| 4 | Ferramenta Névoa do Mestre (`mapas.js`) | |
+| 5 | Névoa no 3D (`mesa3d.js`) | |
+| 6 | Ladrilhos do mapa (a imagem inteira não chega ao jogador) | |
+| 7 | Roteiro com duas abas + notas finais | |
