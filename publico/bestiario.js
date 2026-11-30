@@ -349,6 +349,10 @@ const Bestiario = {
       area.appendChild(this.grupoBlocos('Ações', ficha.acoes));
     }
 
+    /* A figura na mesa 3D (MESA3D.md, fase 7). */
+    const figura = this.campoFigura(ficha);
+    if (figura) area.appendChild(figura);
+
     /* A ponte com o combate. */
     const somar = criarBotao('botao.pequeno', 'somar', 'combate', 'Somar ao combate');
     somar.dataset.nome = ficha.nome;
@@ -373,6 +377,47 @@ const Bestiario = {
     area.appendChild(criar('div.acoes-detalhe', acoes));
   },
 
+
+  /* Qual miniatura representa este monstro na mesa 3D. Vale para todo
+     token com o nome dele ("Lobo", "Lobo 2"...), menos os que o Mestre
+     trocou à mão no painel do token (Mapas). O tamanho vem do livro:
+     Grande ocupa 2 × 2 células, Enorme 3 × 3, Imenso 4 × 4 (SRD 5.1,
+     "Size Categories"). A regra fica na ação mudarFiguraMonstro. */
+  campoFigura: function (ficha) {
+    if (typeof CATALOGO_FIGURAS === 'undefined') return null;
+    const sugerida = CATALOGO_FIGURAS.porId(CATALOGO_FIGURAS.sugerir({ nome: ficha.nome, tipo: 'inimigo' }, null));
+    const seletor = document.createElement('select');
+    seletor.id = 'figuraDoMonstro';
+    const vazio = document.createElement('option');
+    vazio.value = '';
+    vazio.textContent = 'Sugestão pelo nome: ' + sugerida.nome;
+    seletor.appendChild(vazio);
+    CATALOGO_FIGURAS.figuras.forEach(function (x) {
+      const opcao = document.createElement('option');
+      opcao.value = x.id;
+      opcao.textContent = x.nome;
+      seletor.appendChild(opcao);
+    });
+    seletor.value = CATALOGO_FIGURAS.idValido(ficha.figura) ? ficha.figura : '';
+
+    const rotulo = document.createElement('label');
+    rotulo.htmlFor = 'figuraDoMonstro';
+    rotulo.textContent = 'Figura na mesa 3D';
+    const chave = CATALOGO_FIGURAS.tamanhoDoLivro[ficha.tamanho];
+    const celulas = chave ? CATALOGO_FIGURAS.tamanhos[chave].celulas : 1;
+    const ajuda = (ficha.tamanho || 'Médio') + ': ' + (celulas > 1 ? celulas + ' × ' + celulas + ' células' : 'uma célula') + ' no mapa.';
+    return criar('div.campo-form.figura-monstro', [rotulo, seletor, criar('p.ajuda-campo', ajuda)]);
+  },
+
+  /* A figura escolhida (ou '' = a sugestão). */
+  mudarFigura: function (nome, modelo) {
+    const ficha = acharMonstro(nome);
+    if (!ficha) return;
+    const r = Acoes.executar('mudarFiguraMonstro', { meuId: ficha.meu ? ficha.id : null, nome: nome, modelo: modelo || null });
+    if (r.erro) { Layout.recado(r.erro, true); return; }
+    const escolhida = modelo ? CATALOGO_FIGURAS.porId(modelo) : null;
+    Layout.recado(escolhida ? nome + ' aparece como ' + escolhida.nome + ' na mesa 3D.' : nome + ' volta à figura sugerida.');
+  },
 
   grupoBlocos: function (titulo, blocos) {
     const grupo = criar('div.grupo-acoes', [criar('div.titulo-grupo', titulo)]);
@@ -670,6 +715,8 @@ const Bestiario = {
     /* A foto não está no formulário: vem da ficha que está sendo
        editada (ou duplicada) e é preservada. */
     if (retratoSeguro(r.foto)) ficha.foto = r.foto;
+    /* A figura 3D, idem (escolhida na ficha, fora do formulário). */
+    if (typeof r.figura === 'string' && r.figura) ficha.figura = r.figura;
     CAMPOS_TEXTO.forEach(function (campo) { ficha[campo[0]] = r[campo[0]] || ''; });
 
     return ficha;
@@ -806,7 +853,9 @@ const Bestiario = {
       pv: ficha.pv,
       /* A iniciativa de um monstro é o modificador de Destreza dele. */
       bonusIniciativa: modificador(ficha.atributos.des),
-      nota: [ficha.tipo, 'ND ' + ficha.nd].filter(Boolean).join(' · ')
+      nota: [ficha.tipo, 'ND ' + ficha.nd].filter(Boolean).join(' · '),
+      /* O tamanho do livro ("Grande") vira o da figura no mapa (fase 7). */
+      tamanho: typeof CATALOGO_FIGURAS !== 'undefined' ? CATALOGO_FIGURAS.tamanhoDoLivro[ficha.tamanho] : undefined
     } });
     if (r.erro) { Layout.recado(r.erro, true); return; }
 
@@ -880,6 +929,11 @@ const Bestiario = {
         case 'mais-bloco':  self.maisBloco(alvo.dataset.lista); break;
         case 'tirar-bloco': self.tirarBloco(alvo.dataset.lista, alvo.dataset.indice); break;
       }
+    });
+
+    /* A figura 3D é um <select>: muda no 'change', não no clique. */
+    document.getElementById('detalhe').addEventListener('change', function (evento) {
+      if (evento.target.id === 'figuraDoMonstro') self.mudarFigura(self.selecionado, evento.target.value);
     });
   },
 

@@ -191,23 +191,22 @@ function cenaEmJogo(estado) {
    usa para deixar arrastar só esse. As áreas vão todas (a bola de fogo
    é para a mesa ver), cada uma com o nome de quem marcou e se é a
    "minha" — o dono em si (o id do jogador) fica aqui. */
-/* A figura de cada token, já RESOLVIDA aqui no servidor: o modelo
-   escolhido pelo Mestre, ou o sugerido pela classe do herói (ou pelo
-   nome do monstro). É o servidor que sabe de quem é cada token — o
-   jogador não recebe o heroiId dos outros, então não teria como
-   sugerir pela classe deles. O catálogo é procurado na hora (no Node,
-   por require; no navegador, a página o carrega). */
+/* A figura de cada token, já RESOLVIDA aqui no servidor
+   (CATALOGO_FIGURAS.daMesa): a do painel do token, a da ficha do herói
+   ou a do bestiário, ou a sugerida. É o servidor que sabe de quem é
+   cada token — o jogador não recebe o heroiId dos outros, nem o
+   bestiário do Mestre, então não teria como decidir sozinho. O catálogo
+   é procurado na hora (no Node, por require; no navegador, a página o
+   carrega). */
 const CATALOGO_NODE = (typeof require === 'function' && typeof module !== 'undefined')
   ? require('./figuras/catalogo.js').CATALOGO_FIGURAS : null;
 function catalogoDeFiguras() {
   return CATALOGO_NODE || (typeof CATALOGO_FIGURAS !== 'undefined' ? CATALOGO_FIGURAS : null);
 }
 function figuraDoToken(estado, t) {
-  if (t.modelo) return t.modelo;
   const catalogo = catalogoDeFiguras();
-  if (!catalogo) return undefined;
-  const heroi = t.heroiId ? (estado.herois || []).find(function (h) { return h.id === t.heroiId; }) : null;
-  return catalogo.sugerir(t, heroi);
+  if (!catalogo) return { modelo: t.modelo, tamanho: t.tamanho };
+  return catalogo.daMesa(estado, t);
 }
 
 function cenaPublica(estado, meu, jogadorId) {
@@ -226,10 +225,11 @@ function cenaPublica(estado, meu, jogadorId) {
       return { id: a.id, x: a.x, y: a.y, raio: a.raio, nome: a.nome, minha: a.dono === donoDaArea(jogadorId) };
     }),
     tokens: cena.tokens.map(function (t) {
+      const figura = figuraDoToken(estado, t);
       return { id: t.id, nome: t.nome, inicial: t.inicial, tipo: t.tipo, col: t.col, lin: t.lin, meu: !!(meu && t.heroiId === meu.id),
-        /* A figura (fase 5). O heroiId NÃO vai: o jogador só sabe qual é o
-           dele (meu); de quem são os outros é do Mestre. */
-        modelo: figuraDoToken(estado, t), direcao: t.direcao, tamanho: t.tamanho };
+        /* A figura (fases 5 e 7). O heroiId NÃO vai: o jogador só sabe
+           qual é o dele (meu); de quem são os outros é do Mestre. */
+        modelo: figura.modelo, direcao: t.direcao, tamanho: figura.tamanho };
     })
   };
 }
@@ -339,7 +339,12 @@ const ACOES_JOGADOR = {
       bonusIniciativa: inteiro(enviado.bonusIniciativa, -10, 20, 0),
       pvMax: inteiro(enviado.pvMax, 1, 999, 1),
       rodape: textoCurto(enviado.rodape, 80),
-      estado: textoCurto(enviado.estado, 80)
+      estado: textoCurto(enviado.estado, 80),
+      /* A figura 3D que o jogador escolheu na ficha (fase 7): só um id do
+         catálogo; qualquer outra coisa vira '' (= a sugestão pela classe).
+         Sempre presente, para o Object.assign abaixo não manter a antiga
+         quando ele volta para "pela classe". */
+      figura: catalogoDeFiguras() && typeof enviado.figura === 'string' && catalogoDeFiguras().idValido(enviado.figura) ? enviado.figura : ''
     };
     /* A terceira estatística do cartão do Mestre (mestre.js lê
        heroi.terceira.rotulo direto): sempre existe. */

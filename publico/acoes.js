@@ -343,13 +343,31 @@ function tokenDoHeroi(cena, heroi) {
 
 /* Um token novo numa célula livre perto do meio. Sem lugar (ou com 200
    tokens), não entra — e devolve false. */
-function colocarToken(cena, nome, tipo, heroi) {
+/* Quantas células o token ocupa: pelo tamanho DECIDIDO (o do painel, o
+   do bestiário, o da raça — CATALOGO_FIGURAS.daMesa). */
+function celulasDoToken(estado, token) {
+  const c = catalogo();
+  return c ? c.tamanhos[c.daMesa(estado, token).tamanho].celulas : 1;
+}
+
+function colocarToken(cena, nome, tipo, heroi, tamanho) {
   if (cena.tokens.length >= 200) return false;
   const livre = celulaLivre(cena);
   if (!livre) return false;
   const nomeToken = String(nome || '?').slice(0, 60) || '?';
   const token = { id: novoId('t'), nome: nomeToken, inicial: nomeToken.charAt(0).toUpperCase(), tipo: tipo, col: livre.col, lin: livre.lin };
   if (heroi) token.heroiId = heroi.id;
+  /* O tamanho do bestiário (um Ogro é Grande) fica à parte do
+     token.tamanho, que é só a escolha à mão do Mestre no painel: assim
+     "voltar ao do bestiário" ainda sabe que ele é Grande — o livro
+     (regras.js) não está no servidor. Uma figura grande nasce inteira
+     dentro da cena. */
+  if (tamanho && MODELO.TAMANHOS_DE_FIGURA.indexOf(tamanho) !== -1) {
+    token.tamanhoDoLivro = tamanho;
+    const celulas = catalogo() ? catalogo().tamanhos[tamanho].celulas : 1;
+    token.col = Math.min(token.col, Math.max(0, cena.colunas - celulas));
+    token.lin = Math.min(token.lin, Math.max(0, cena.linhas - celulas));
+  }
   cena.tokens.push(token);
   return true;
 }
@@ -378,7 +396,7 @@ function cenaValida(c) {
     const token = Object.assign({ id: t.id, nome: nomeToken, inicial: nomeToken.charAt(0).toUpperCase(), tipo: t.tipo === 'heroi' ? 'heroi' : 'inimigo' }, dentro(t));
     if (token.tipo === 'heroi' && idValido(t.heroiId)) token.heroiId = t.heroiId;
     /* A figura volta com o token (o "desfazer" de uma cena apagada). */
-    token.modelo = t.modelo; token.direcao = t.direcao; token.tamanho = t.tamanho;
+    token.modelo = t.modelo; token.direcao = t.direcao; token.tamanho = t.tamanho; token.tamanhoDoLivro = t.tamanhoDoLivro;
     MODELO.conferirFigura(token);
     if (token.modelo && catalogo() && !catalogo().idValido(token.modelo)) delete token.modelo;
     return token;
@@ -656,6 +674,9 @@ const ACOES = {
         ca: inteiro(molde.ca, 1, 99, 12), pv: pv, pvMax: pv,
         bonusIniciativa: inteiro(molde.bonusIniciativa, -20, 30, 0), nota: texto(molde.nota, 120)
       };
+      /* O tamanho do SRD (a ficha do bestiário): o token que ele ganhar
+         no mapa já nasce com ele — um Ogro Grande ocupa 2 × 2. */
+      if (MODELO.TAMANHOS_DE_FIGURA.indexOf(molde.tamanho) !== -1) novo.tamanho = molde.tamanho;
     }
     if (combate.combatentes.length >= 60) return { erro: 'O combate já tem gente demais.' };
 
@@ -889,6 +910,33 @@ const ACOES = {
     return {};
   },
 
+  /* A figura 3D de um monstro (MESA3D.md, fase 7), com a mesma regra da
+     foto: do seu (meuId), na ficha dele; do livro, em
+     estado.figurasMonstros, pelo nome. modelo null volta à sugestão.
+     Todo token com esse nome passa a usar a figura — menos os que o
+     Mestre trocou à mão no painel do token. */
+  mudarFiguraMonstro: function (estado, dados) {
+    const modelo = dados.modelo === null || dados.modelo === '' ? null : dados.modelo;
+    if (modelo !== null && (!catalogo() || !catalogo().idValido(modelo))) return { erro: 'Essa figura não está no catálogo.' };
+
+    if (dados.meuId) {
+      const meu = (estado.monstrosMeus || []).find(function (m) { return m.id === dados.meuId; });
+      if (!meu) return { erro: 'Monstro não encontrado.' };
+      if (modelo) meu.figura = modelo; else delete meu.figura;
+      return {};
+    }
+    const nome = texto(dados.nome, 80);
+    if (!nome || nome === '__proto__' || nome === 'constructor' || nome === 'prototype') return { erro: 'Monstro não encontrado.' };
+    if (!estado.figurasMonstros || typeof estado.figurasMonstros !== 'object' || Array.isArray(estado.figurasMonstros)) estado.figurasMonstros = {};
+    if (modelo) {
+      if (!(nome in estado.figurasMonstros) && Object.keys(estado.figurasMonstros).length >= 300) return { erro: 'Figuras de monstros demais.' };
+      estado.figurasMonstros[nome] = modelo;
+    } else {
+      delete estado.figurasMonstros[nome];
+    }
+    return {};
+  },
+
   /* ----- Mapas & Cenas ----- */
 
   /* Nova (sem dados.id) ou editada. A imagem: undefined = não mexe,
@@ -989,7 +1037,7 @@ const ACOES = {
     if (!token) return { erro: 'Token não encontrado.' };
     /* Uma figura grande ocupa mais de uma célula: o canto dela (col, lin)
        não pode ir até a última coluna, senão ela sai da cena. */
-    const celulas = token.tamanho && catalogo() ? catalogo().tamanhos[token.tamanho].celulas : 1;
+    const celulas = celulasDoToken(estado, token);
     token.col = inteiro(dados.col, 0, Math.max(0, cena.colunas - celulas), token.col);
     token.lin = inteiro(dados.lin, 0, Math.max(0, cena.linhas - celulas), token.lin);
     return {};
@@ -1007,11 +1055,13 @@ const ACOES = {
         token.modelo = dados.modelo;
       }
     }
+    /* tamanho null: volta ao da ficha (bestiário, raça). */
     if (dados.tamanho !== undefined) {
-      if (MODELO.TAMANHOS_DE_FIGURA.indexOf(dados.tamanho) === -1) return { erro: 'Tamanho inválido.' };
-      token.tamanho = dados.tamanho;
+      if (dados.tamanho === null) delete token.tamanho;
+      else if (MODELO.TAMANHOS_DE_FIGURA.indexOf(dados.tamanho) === -1) return { erro: 'Tamanho inválido.' };
+      else token.tamanho = dados.tamanho;
       /* Uma figura grande ocupa 2 × 2 células: não pode sair da cena. */
-      const celulas = catalogo() ? catalogo().tamanhos[dados.tamanho].celulas : 1;
+      const celulas = celulasDoToken(estado, token);
       token.col = Math.min(token.col, Math.max(0, cena.colunas - celulas));
       token.lin = Math.min(token.lin, Math.max(0, cena.linhas - celulas));
     }
@@ -1048,7 +1098,7 @@ const ACOES = {
       if (combatente.pv <= 0) return;
       const heroi = combatente.heroiId ? acharHeroi(estado, combatente.heroiId) : null;
       if (heroi ? tokenDoHeroi(cena, heroi) : cena.tokens.some(function (t) { return t.nome === combatente.nome; })) return;
-      if (colocarToken(cena, combatente.nome, combatente.tipo === 'heroi' ? 'heroi' : 'inimigo', heroi)) entraram += 1;
+      if (colocarToken(cena, combatente.nome, combatente.tipo === 'heroi' ? 'heroi' : 'inimigo', heroi, combatente.tamanho)) entraram += 1;
     });
     if (!entraram) return { erro: 'Todo mundo do combate já está no mapa.' };
     return { entraram: entraram };

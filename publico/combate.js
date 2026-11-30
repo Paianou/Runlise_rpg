@@ -413,7 +413,9 @@ const Combate = {
       pv: ficha.pv,
       /* A iniciativa de um monstro é o modificador de Destreza dele. */
       bonusIniciativa: modificador(ficha.atributos.des),
-      nota: [ficha.tipo, 'ND ' + ficha.nd].filter(Boolean).join(' · ')
+      nota: [ficha.tipo, 'ND ' + ficha.nd].filter(Boolean).join(' · '),
+      /* O tamanho do livro ("Grande") vira o da figura no mapa (fase 7). */
+      tamanho: typeof CATALOGO_FIGURAS !== 'undefined' ? CATALOGO_FIGURAS.tamanhoDoLivro[ficha.tamanho] : undefined
     } });
     if (r) Layout.recado(r.combatente.nome + ' entrou com iniciativa ' + r.combatente.iniciativa + '.');
   },
