@@ -204,6 +204,16 @@ function conferirPorDentro(limpo) {
       return ehObjeto(a) && typeof a.dono === 'string'
         && [a.x, a.y, a.raio].every(function (n) { return typeof n === 'number' && isFinite(n); });
     });
+    /* A Névoa de Guerra (nevoa.js): sem ela, a cena não tem névoa. Com
+       ela estragada, NA DÚVIDA, ESCONDIDO: fica ligada e com a
+       exploração vazia — nunca some (sumir mostraria a sala inteira).
+       O tamanho do texto contra a grade, o nevoa.js confere ao ler. */
+    if (cena.nevoa !== undefined) {
+      const n = cena.nevoa;
+      const valida = ehObjeto(n) && typeof n.exploradas === 'string' && n.exploradas.length <= 400
+        && /^[A-Za-z0-9+/]*={0,2}$/.test(n.exploradas);
+      cena.nevoa = valida ? { ativa: n.ativa !== false, exploradas: n.exploradas } : { ativa: true, exploradas: '' };
+    }
   });
 
   /* Mensagem sem autor ou sem canal não tem como ser mostrada a ninguém. */
