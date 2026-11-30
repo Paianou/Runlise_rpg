@@ -52,7 +52,9 @@ const ALTURA_BASE = 0.06;
    o vermelho é cor de ESTADO (inimigo), como no 2D. */
 const COR_TAMPO = 0x1b1e24;
 const COR_FOLHA_SEM_IMAGEM = 0x0e1116;
-const COR_PAREDE = 0x23262d;
+/* Grafite mais claro que o tampo (fase 8): com o mesmo tom, a parede
+   sumia na mesa e a sala perdia o volume. */
+const COR_PAREDE = 0x3b404a;
 const COR_BASE = 0x15171c;
 const COR_AZUL = 0x4d8dff;
 const COR_PERIGO = 0xc2413f;
@@ -98,6 +100,8 @@ const Mesa3D = {
   imagemAtual: null,
   quadroPedido: false,
   rodando: false,
+  medida: false,           /* a caixa já tem largura (está na página)? */
+  enquadrarPendente: false,
   perdeu: null,            /* o que fazer se o navegador derrubar o 3D */
 
 
@@ -154,8 +158,14 @@ const Mesa3D = {
     this.atualizar(cena, this.opcoes);
     this.ajustarTamanho();
     /* Cena nova na mesa: a câmera enquadra. Na mesma cena, quem olha
-       continua olhando de onde estava — redesenhar não "puxa" a câmera. */
-    if (trocouDeCena) this.enquadrar();
+       continua olhando de onde estava — redesenhar não "puxa" a câmera.
+       Se a caixa ainda não está na página (a aba do jogador monta o
+       quadro antes de pendurá-lo), ela tem largura 0 e a conta daria
+       uma câmera longe demais: o enquadrar espera a caixa ter tamanho
+       (ajustarTamanho, chamado pelo ResizeObserver). */
+    if (trocouDeCena) {
+      if (this.medida) this.enquadrar(); else this.enquadrarPendente = true;
+    }
     this.pedirQuadro();
     return true;
   },
@@ -183,7 +193,7 @@ const Mesa3D = {
     /* ACES: o mesmo "filme" dos jogos — as luzes fortes não estouram em
        branco, escurecem com graça. É o que dá o ar de mesa real. */
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -205,7 +215,13 @@ const Mesa3D = {
        botão direito (ou dois dedos). zoomToCursor: a roda aproxima o
        ponto sob o mouse, não o centro — é como se inclinar sobre a mesa. */
     this.controles = new OrbitControls(this.camera, this.canvas);
+    /* "Reduzir movimento" (do sistema): a câmera para onde o dedo parou,
+       sem o deslizar de inércia. Se a pessoa mudar a preferência com a
+       página aberta, vale na hora. */
     this.controles.enableDamping = !(MENOS_MOVIMENTO && MENOS_MOVIMENTO.matches);
+    if (MENOS_MOVIMENTO && MENOS_MOVIMENTO.addEventListener) {
+      MENOS_MOVIMENTO.addEventListener('change', function () { self.controles.enableDamping = !MENOS_MOVIMENTO.matches; });
+    }
     this.controles.dampingFactor = 0.08;
     this.controles.screenSpacePanning = false;   /* deslizar segue o tampo, não a tela */
     this.controles.zoomToCursor = true;
@@ -232,11 +248,15 @@ const Mesa3D = {
      "janela" de cima com sombra, e a luz arcana azul de um canto — a
      mesma receita do d20 (dados3d.js), em escala de mesa. */
   montarLuzes: function () {
-    const ceu = new THREE.HemisphereLight(0x9fb4ff, 0x0a0c10, 0.55);
+    const ceu = new THREE.HemisphereLight(0x9fb4ff, 0x0a0c10, 0.85);
 
     const janela = new THREE.DirectionalLight(0xffffff, 2.4);
     janela.castShadow = true;
-    janela.shadow.mapSize.set(2048, 2048);
+    /* A sombra é a parte mais cara do desenho. Em tela de toque
+       (celular, tablet) ela vai a 1024: a placa é mais fraca e a tela,
+       menor — a diferença não aparece, a bateria sente. */
+    const toque = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    janela.shadow.mapSize.set(toque ? 1024 : 2048, toque ? 1024 : 2048);
     janela.shadow.bias = -0.0005;
     janela.shadow.normalBias = 0.02;
 
@@ -252,7 +272,13 @@ const Mesa3D = {
     const self = this;
     const barra = document.createElement('div');
     barra.className = 'controles-3d';
+    /* Girar a figura selecionada (fase 8): no celular não há botão
+       direito nem Q/E; no teclado, é o caminho sem atalho. Só aparecem
+       quando há uma figura selecionada que quem olha pode mexer. */
+    this.botoesGirar = [];
     [
+      ['girar', 'recarregar', 'Girar à esquerda', -1],
+      ['girar', 'recarregar', 'Girar à direita', 1],
       ['deCima', 'mapa', 'De cima'],
       ['enquadrar', 'expandir', 'Enquadrar']
     ].forEach(function (b) {
@@ -263,10 +289,28 @@ const Mesa3D = {
          NÃO em window — por isso typeof, e não window.Icone. */
       if (typeof Icone !== 'undefined') botao.appendChild(Icone.svg(b[1], 14));
       botao.appendChild(document.createTextNode(b[2]));
-      botao.addEventListener('click', function () { self[b[0]](); });
+      if (b[0] === 'girar') {
+        botao.dataset.girar = String(b[3]);
+        botao.hidden = true;
+        /* O ícone da esquerda, espelhado: a seta gira para o outro lado. */
+        if (b[3] < 0 && botao.firstChild && botao.firstChild.style) botao.firstChild.style.transform = 'scaleX(-1)';
+        self.botoesGirar.push(botao);
+        botao.addEventListener('click', function () {
+          const id = self.opcoes.selecionada;
+          if (id && self.podePegar(id) && self.opcoes.aoGirar) self.opcoes.aoGirar(id, b[3]);
+        });
+      } else {
+        botao.addEventListener('click', function () { self[b[0]](); });
+      }
       barra.appendChild(botao);
     });
     return barra;
+  },
+
+  /* Esta figura pode ser pega (arrastada, girada) por quem olha? */
+  podePegar: function (id) {
+    if (!this.opcoes.podeMover) return false;
+    return this.opcoes.podeArrastar ? !!this.opcoes.podeArrastar(id) : true;
   },
 
 
@@ -299,6 +343,8 @@ const Mesa3D = {
     if (this.grade) this.grade.visible = opcoes.grade !== false;
     this.montarParedes(cena.paredes || []);
     this.atualizarFiguras(opcoes.figuras || []);
+    const girar = !!opcoes.selecionada && this.figuras.has(opcoes.selecionada) && this.podePegar(opcoes.selecionada);
+    (this.botoesGirar || []).forEach(function (b) { b.hidden = !girar; });
     this.canvas.setAttribute('aria-label', 'Mesa em 3D da cena ' + cena.nome + '. Arraste para girar, use a roda para aproximar, o botão direito para deslizar.');
     this.pedirQuadro();
   },
@@ -600,7 +646,14 @@ const Mesa3D = {
     const textura = new THREE.CanvasTexture(canvas);
     textura.colorSpace = THREE.SRGBColorSpace;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, transparent: true, depthTest: false }));
-    sprite.scale.set(1.6, 0.4, 1);
+    /* Tamanho FIXO na tela (fase 8): sem isto o nome encolhia com a
+       distância, como um objeto da mesa, e de longe — ou no celular —
+       virava um risco. sizeAttenuation: false mede a escala na tela
+       (0.06 ≈ 6% da altura do quadro), e center (0.5, 0) apoia o nome
+       pela base: ele fica sempre logo acima da cabeça, em qualquer zoom. */
+    sprite.material.sizeAttenuation = false;
+    sprite.scale.set(0.24, 0.06, 1);
+    sprite.center.set(0.5, 0.15);
     sprite.renderOrder = 10;
     return sprite;
   },
@@ -611,7 +664,7 @@ const Mesa3D = {
       const caixa = new THREE.Box3().setFromObject(figura.modelo);
       if (isFinite(caixa.max.y)) topo = caixa.max.y;
     }
-    figura.nome.position.y = topo + 0.3;
+    figura.nome.position.y = topo + 0.08;
   },
 
   /* A direção: 0 olha para +Z (o "para baixo" do mapa 2D); cada passo
@@ -687,10 +740,7 @@ const Mesa3D = {
       return { col: Math.floor(alvo.x), lin: Math.floor(alvo.z) };
     }
 
-    function pode(id) {
-      if (!self.opcoes.podeMover) return false;
-      return self.opcoes.podeArrastar ? !!self.opcoes.podeArrastar(id) : true;
-    }
+    function pode(id) { return self.podePegar(id); }
 
     this.canvas.addEventListener('pointerdown', function (evento) {
       if (evento.button !== 0 || !self.opcoes.podeMover) return;
@@ -825,13 +875,18 @@ const Mesa3D = {
 
   ajustarTamanho: function () {
     if (!this.caixa || this.canvas.hidden) return;
-    const largura = Math.max(1, Math.round(this.caixa.clientWidth));
+    /* Largura 0: a caixa está fora da página (ou escondida). Medir agora
+       daria uma câmera de 1 pixel de largura; espera a próxima medida. */
+    this.medida = this.caixa.clientWidth > 0;
+    if (!this.medida) return;
+    const largura = Math.round(this.caixa.clientWidth);
     const altura = Math.round(THREE.MathUtils.clamp(largura * 0.625, 320, 760));
     /* false: o tamanho NA TELA é do CSS (width 100%); aqui, a resolução. */
     this.renderer.setSize(largura, altura, false);
     this.canvas.style.height = altura + 'px';
     this.camera.aspect = largura / altura;
     this.camera.updateProjectionMatrix();
+    if (this.enquadrarPendente) { this.enquadrarPendente = false; this.enquadrar(); }
     this.pedirQuadro();
   },
 

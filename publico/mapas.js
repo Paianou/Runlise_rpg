@@ -492,7 +492,11 @@ const Mapa = {
 
     if (cena.visibilidade) legenda.appendChild(criar('span.mapa-selo', cena.visibilidade));
     if (this.em3D && window.Mesa3D && Mesa3D.disponivel()) {
-      legenda.appendChild(criar('span.mapa-selo', 'Em 3D: arraste uma figura para movê-la; botão direito nela (ou Q/E) gira. Arraste o fundo para girar a mesa, roda para aproximar. Paredes e marcadores: no 2D.'));
+      /* No celular não há botão direito nem roda (fase 8). */
+      const toque = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      legenda.appendChild(criar('span.mapa-selo', toque
+        ? 'Em 3D: arraste uma figura para movê-la; os botões "Girar" a viram. Um dedo gira a mesa, dois aproximam. Paredes e marcadores: no 2D.'
+        : 'Em 3D: arraste uma figura para movê-la; botão direito nela (ou Q/E) gira. Arraste o fundo para girar a mesa, roda para aproximar. Paredes e marcadores: no 2D.'));
     }
 
     const inimigos = cena.tokens.filter(function (t) { return t.tipo === 'inimigo'; }).length;

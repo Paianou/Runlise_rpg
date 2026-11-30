@@ -75,9 +75,13 @@ await js(`Acoes.executar('trazerParty')`); await espera(400);
 await ana.frente();
 await ana.js(`document.querySelector('.nav-jogador [data-aba="mesa"]').click()`); await espera(400);
 ok(await aguardar(`!!document.querySelector('#lateral > .cartao-em-combate') && document.querySelector('#lateral').firstElementChild.classList.contains('cartao-em-combate')`, ana.js), 'Mesa em combate: o cartão "Em combate" no topo da coluna lateral');
-/* aguardar, e não ler na hora: a vez chega do servidor um instante depois
-   do cartão (a falha aparecia de vez em quando, numa máquina ocupada). */
-ok(await aguardar(`/Vez de Kaelen/.test(document.querySelector('.cartao-em-combate').textContent) && /Adaga/.test(document.querySelector('.cartao-em-combate').textContent)`, ana.js), '…com de quem é a vez e os ataques da ficha');
+/* De quem é a vez: quem o SERVIDOR diz (o primeiro que não agiu). Não
+   dá para cravar "Kaelen": o trazerParty sorteia a iniciativa de quem
+   entra, e às vezes a Lyra passa na frente — aí o cartão diz "Sua vez".
+   Era essa a falha "de vez em quando" deste teste (achada em
+   2026-11-30), não a máquina ocupada. */
+const vezCerta = `T.gravado().then(e=>{const c=e.combate.combatentes.find(x=>!x.agiu && x.pv>0); const t=document.querySelector('.cartao-em-combate').textContent; const minha=c && c.heroiId && c.heroiId===Conexao.visao.meuHeroi.id; return !!c && (minha ? /Sua vez/.test(t) : t.includes('Vez de ' + c.nome.split(' ')[0])) && /Adaga/.test(t);})`;
+ok(await aguardar(vezCerta, ana.js), '…com de quem é a vez (ou "Sua vez") e os ataques da ficha');
 const antes = await ana.js(`Conexao.visao.rolagensMesa.length`);
 await ana.js(`document.querySelector('.cartao-em-combate [data-acao="atacar"]').click()`);
 ok(await aguardar(`Conexao.visao.rolagensMesa.length > ${antes} && /Adaga/.test(Conexao.visao.rolagensMesa[0].texto)`, ana.js), 'o "Atacar" do cartão rola o ataque, igual ao da ficha');
