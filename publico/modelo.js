@@ -61,6 +61,7 @@ function estadoVazio() {
     tabelasMinhas: [],
     monstrosMeus: [],
     fotosMonstros: {},           /* nome do monstro do livro → retrato */
+    figurasMonstros: {},         /* nome do monstro do livro → id da figura 3D (figuras/catalogo.js) */
     rolagensTabela: [],
     rolagensMesa: [],            /* as rolagens dos jogadores (visao.js) */
     mensagens: [],               /* o chat: da mesa e privadas (visao.js, chat.js) */
@@ -175,13 +176,18 @@ function quadroDaImagem(cena) {
    token.modelo    o id da figura no catálogo (figuras/catalogo.js); a
                    ação confere o id, aqui só o formato
    token.direcao   para onde olha: 0 a 7, passos de 45°
-   token.tamanho   pequeno | medio | grande | enorme (o SRD)
+   token.tamanho   miudo | pequeno | medio | grande | enorme | imenso
+                   (os seis do SRD 5.1, "Size Categories"): a escolha à
+                   mão do Mestre, no painel do token
+   token.tamanhoDoLivro  o mesmo, vindo do bestiário quando o monstro
+                   entrou no combate (fase 7)
    Campo errado some (o token continua, com o padrão). */
-const TAMANHOS_DE_FIGURA = ['pequeno', 'medio', 'grande', 'enorme'];
+const TAMANHOS_DE_FIGURA = ['miudo', 'pequeno', 'medio', 'grande', 'enorme', 'imenso'];
 function conferirFigura(t) {
   if (!(typeof t.modelo === 'string' && /^[a-z0-9-]{1,40}$/.test(t.modelo))) delete t.modelo;
   if (!(Number.isInteger(t.direcao) && t.direcao >= 0 && t.direcao <= 7)) delete t.direcao;
   if (TAMANHOS_DE_FIGURA.indexOf(t.tamanho) === -1) delete t.tamanho;
+  if (TAMANHOS_DE_FIGURA.indexOf(t.tamanhoDoLivro) === -1) delete t.tamanhoDoLivro;
 }
 
 function conferirPorDentro(limpo) {

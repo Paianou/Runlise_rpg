@@ -110,7 +110,7 @@ cor e base, e um dia imagem → figura).
 | 4 | `figuras/` + `catalogo.js` | Os modelos, com a licença conferida | **feito** (2026-11-12): 9 figuras KayKit CC0, 230–370 KB cada |
 | 5 | Figuras no `mesa3d.js` + `direcao`/`modelo`/`tamanho` nas ações | Figuras em pé, arrastar, girar, em tempo real | **feito** (2026-11-18), pelo Mestre |
 | 6 | Jogador em 3D (`jogador-mesa.js`) | A própria figura, na vez dele | **feito** (2026-11-29) |
-| 7 | Escolha da figura (ficha, bestiário) | O jogador escolhe a sua; o Mestre, as dos monstros | |
+| 7 | Escolha da figura (ficha, bestiário) | O jogador escolhe a sua; o Mestre, as dos monstros | **feito** (2026-11-30) |
 | 8 | Luz, sombras, celular, "reduzir movimento" | Acabamento e testes em roteiro | |
 
 Depois: visão e névoa no servidor; portas e objetos; a Oficina com
@@ -170,3 +170,22 @@ foto de qualquer arquivo para a Oficina.
 - Roteiro `testes/roteiros/38-mesa-3d.mjs` cobre as fases 5 e 6 (Mestre e
   jogadora, arrastar de verdade com o mouse, vez no combate, recusa do
   servidor, 2D de volta).
+
+## Notas da fase 7 (escolher a figura)
+
+- Quem decide a figura de um token, em ordem (`CATALOGO_FIGURAS.daMesa`,
+  a MESMA função no servidor e na tela do Mestre): o painel do token →
+  a ficha do herói (`heroi.figura`) ou o bestiário (`monstrosMeus[].figura`;
+  `figurasMonstros[nome]` para os do livro) → a sugestão pela classe/nome.
+  "Lobo 2" acha o Lobo do bestiário (o número do `nomeLivre`).
+- Ação nova do Mestre `mudarFiguraMonstro` (a mesma regra da foto). A do
+  jogador vai no `salvarHeroi`, conferida contra o catálogo ('' = pela
+  classe, e apaga a escolha antiga).
+- Tamanhos: os seis do SRD 5.1 ("Size Categories"; Imenso = 4 × 4). O do
+  livro entra no token quando o monstro entra no combate
+  (`token.tamanhoDoLivro`), à parte do `token.tamanho` (a escolha à mão do
+  painel) — assim "Do bestiário" volta ao Grande. Halfling e gnomo são
+  Pequenos (SRD, raças).
+- Testes: `testes/acoes/figuras.test.cjs` e o roteiro 39.
+- Para a fase 8: na tela do jogador, o "Enquadrar" deixa a mesa pequena no
+  quadro (folga demais).
