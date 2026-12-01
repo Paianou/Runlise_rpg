@@ -186,6 +186,14 @@ const ok = (cond, txt) => console.log((cond ? 'OK   ' : 'FALHA') + ' ' + txt);
 
 await cmd('Page.enable'); await cmd('Runtime.enable');
 await cmd('Page.addScriptToEvaluateOnNewDocument', { source: AJUDANTE });
+/* CADA PÁGINA SE COMPORTA COMO SE ESTIVESSE COM O FOCO — como duas
+   pessoas em dois computadores. Sem isto, no Edge sem janela, a página
+   que não está "na frente" fica escondida (document.hidden) sozinha uns
+   segundos depois de aberta, mesmo com Page.bringToFront: escondida, ela
+   não desenha (requestAnimationFrame) nem mede (ResizeObserver) — e a
+   mesa 3D da jogadora nascia com 1 px de largura (roteiro 38). Medido:
+   com isto, as duas páginas ficam visíveis o tempo todo. */
+await cmd('Emulation.setFocusEmulationEnabled', { enabled: true });
 
 /* ---- uma segunda aba de verdade, com a própria sessão ---- */
 async function novaAba() {
@@ -202,6 +210,7 @@ async function novaAba() {
   const c = (method, params = {}) => { const id = ++n; s.send(JSON.stringify({ id, method, params })); return new Promise((r) => p.set(id, r)); };
   await c('Page.enable'); await c('Runtime.enable');
   await c('Page.addScriptToEvaluateOnNewDocument', { source: AJUDANTE });
+  await c('Emulation.setFocusEmulationEnabled', { enabled: true });   /* ver acima, na página principal */
   const aba = {
     js: async (e) => { const r = await c('Runtime.evaluate', { expression: comAwait(e), returnByValue: true, awaitPromise: true }); if (!r.result) throw new Error(e + ' => o navegador respondeu com erro: ' + JSON.stringify(r.error)); if (r.result.exceptionDetails) throw new Error(e + ' => ' + r.result.exceptionDetails.exception?.description); return r.result.result.value; },
     ir: async (f) => { const w = new Promise((r) => { pronto = r; }); await c('Page.navigate', { url: /^(file|http)/.test(f) ? f : url(f) }); await w; await esperarPronta(aba.js); await espera(300); },
