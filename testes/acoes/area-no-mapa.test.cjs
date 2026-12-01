@@ -20,6 +20,9 @@ const beto = { papel: 'jogador', jogadorId: 'beto', nome: 'Beto' };
 ok(aplicarAcaoJogador('marcarMinhaArea', estado, ana, { x: 5, y: 5, raio: 6 }).erro === 'O Mestre ainda não abriu nenhuma cena.', 'sem cena: recusado');
 
 const c = ACOES.salvarCena(estado, { nome: 'Cripta', colunas: 20, linhas: 16 });
+/* Cena nova nasce com névoa (nevoa.js); aqui o assunto são as áreas, sem
+   névoa. As áreas NA névoa: testes/acoes/nevoa-visao.test.cjs. */
+ACOES.ligarNevoa(estado, { cenaId: c.id, ativa: false });
 const cena = estado.cenas[0];
 ok(Array.isArray(cena.areas) && cena.areas.length === 0, 'cena nova nasce com a lista de áreas vazia');
 

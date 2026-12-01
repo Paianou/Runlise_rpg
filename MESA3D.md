@@ -196,9 +196,40 @@ Na dúvida, escondido: névoa estragada vira ligada e toda escondida.
 | # | Entrega | Estado |
 |---|---|---|
 | 1 | Regra (`nevoa.js`), ações `ligarNevoa`/`pintarNevoa`/`revelarTudo`/`esconderTudo`, redimensionar, Desfazer, backup | **feito** (2026-11-30) |
-| 2 | Filtro no `visao.js` (tokens, paredes, áreas, iniciativa, erros) | |
+| 2 | Filtro no `visao.js` (tokens, paredes, áreas, iniciativa, erros) | **feito** (2026-12-01) |
 | 3 | Desenho 2D (`planta.js`) | |
 | 4 | Ferramenta Névoa do Mestre (`mapas.js`) | |
 | 5 | Névoa no 3D (`mesa3d.js`) | |
 | 6 | Ladrilhos do mapa (a imagem inteira não chega ao jogador) | |
 | 7 | Roteiro com duas abas + notas finais | |
+
+Notas da etapa 2 (o filtro do jogador, `visao.js`):
+
+- Decisões (2026-11-30): inimigo com token na névoa **some da
+  iniciativa** (na vez dele, ninguém aparece com a vez; inimigo em
+  combate sem token no mapa continua aparecendo). O jogador **só anda em
+  célula explorada**; na névoa a recusa é sempre "Essa área ainda não
+  foi revelada", antes de olhar parede ou ocupante.
+- O token de combatente guarda `combatenteId` (acoes.js, `colocarToken`);
+  tokens antigos continuam ligados pelo nome.
+- Paredes: vai a célula de parede explorada ou vizinha (8 lados) de uma
+  explorada, em tiras por linha. Áreas do Mestre: só com o centro
+  visível; as dos jogadores vão sempre.
+- Cena nova nasce com névoa: os testes que não tratam de névoa a desligam
+  (`ligarNevoa` false) e dizem por quê.
+- Para a etapa 6 (ladrilhos): a imagem do mapa chega ao jogador por DOIS
+  caminhos — `cena.imagem` na visão (visao.js) e o `fundo` do cartão de
+  "Suas mesas" (servidor/api.js, `/api/cartoes`, que usa
+  `imagemDaCena`). Os dois precisam ser fechados.
+- Inferência que fica (não é dado enviado): na vez de um inimigo
+  escondido, ninguém aparece com a vez — o jogador sabe que "alguém que
+  ele não vê" está agindo, mas não quem, quantos nem onde. É o mesmo que
+  numa mesa de verdade, quando o Mestre joga um turno sem dizer de quem.
+- Testes (decisão de 2026-11-30): teste de funcionalidade GERAL desliga a
+  névoa quando ela não faz parte do cenário, e diz por quê; teste DA
+  névoa a mantém ligada e confere o comportamento real. Nenhuma regra de
+  segurança é enfraquecida para um teste passar.
+- A etapa 7 precisa de roteiros de navegador para: jogador tentando andar
+  em região não explorada; jogador andando em região explorada; herói e
+  aliados visíveis dentro da névoa; inimigo escondido não aparecendo para
+  o jogador; névoa funcionando no 2D e no 3D.

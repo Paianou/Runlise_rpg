@@ -40,6 +40,11 @@ const { visaoDoJogador, canalPrivado, mensagensDoJogador, LIMITE_TEXTO_MENSAGEM,
 const modelo = (typeof require === 'function' && typeof module !== 'undefined')
   ? require('./modelo.js')
   : { retratoSeguro: retratoSeguro, regrasPersonagem: regrasPersonagem, marcarAreaNaCena: marcarAreaNaCena };
+/* A Névoa de Guerra (nevoa.js): do mesmo jeito. No navegador, a página
+   carrega o nevoa.js antes deste arquivo. */
+const NEVOA = (typeof require === 'function' && typeof module !== 'undefined')
+  ? require('./nevoa.js')
+  : (typeof Nevoa !== 'undefined' ? Nevoa : null);
 
 /* O que se vê de um inimigo de longe: o estado, não o número. "Está
    sangrando" é o que o Mestre diria em voz alta; "faltam 7 PV" não. */
@@ -210,22 +215,106 @@ function figuraDoToken(estado, t) {
   return catalogo.sugerir(t, heroi);
 }
 
+/* ===================================================================
+   A NÉVOA DE GUERRA, NA VISÃO DO JOGADOR
+
+   O que a névoa esconde NÃO É ENVIADO (o mesmo princípio dos
+   marcadores). As duas camadas vêm do nevoa.js (estadoDaVisao):
+     explorada   o MAPA que a party conhece: as paredes vão só daí (e
+                 das células vizinhas, para o contorno da sala aparecer)
+     visivel     o que se vê AGORA: inimigos e as áreas do Mestre só
+                 vão daí. (Hoje, na névoa manual, as duas são iguais.)
+   Os heróis vão sempre — o próprio e os aliados (decisão B do
+   MESA3D.md): a party sabe onde a party está.
+
+   Névoa ligada sem o nevoa.js carregado (não acontece no servidor, que
+   o carrega por require): tudo escondido. Na dúvida, escondido.
+   =================================================================== */
+function olharDaCena(cena) {
+  if (!(cena && cena.nevoa && cena.nevoa.ativa)) return null;
+  if (!NEVOA) return { explorada: { colunas: cena.colunas, linhas: cena.linhas, celulas: new Uint8Array(cena.colunas * cena.linhas) }, visivel: { colunas: cena.colunas, linhas: cena.linhas, celulas: new Uint8Array(cena.colunas * cena.linhas) }, semRegra: true };
+  return NEVOA.estadoDaVisao(cena);
+}
+
+function celulaLigada(m, col, lin) {
+  return col >= 0 && lin >= 0 && col < m.colunas && lin < m.linhas && m.celulas[lin * m.colunas + col] === 1;
+}
+
+/* Um token se vê se ALGUMA das células dele está visível (uma figura
+   grande ocupa 2 × 2 ou 3 × 3). Herói, sempre. */
+function tokenAVista(t, olhar) {
+  if (!olhar || t.tipo === 'heroi') return true;
+  const catalogo = catalogoDeFiguras();
+  const tamanhos = catalogo && catalogo.tamanhos;
+  const lado = (t.tamanho && tamanhos && tamanhos[t.tamanho] && tamanhos[t.tamanho].celulas) || 1;
+  for (let dl = 0; dl < lado; dl++) {
+    for (let dc = 0; dc < lado; dc++) {
+      if (celulaLigada(olhar.visivel, t.col + dc, t.lin + dl)) return true;
+    }
+  }
+  return false;
+}
+
+/* As paredes que o jogador recebe: cada célula de parede explorada, ou
+   vizinha (as 8 em volta) de uma explorada — a parede que fecha a sala
+   revelada aparece; a planta do resto, não. Saem em tiras por linha
+   ([col, lin, comprimento, 1]), o mesmo formato de sempre. */
+function paredesVistas(cena, explorada) {
+  const parede = NEVOA ? NEVOA.paredes(cena) : null;
+  if (!parede) return [];
+  const tiras = [];
+  for (let lin = 0; lin < cena.linhas; lin++) {
+    let inicio = -1;
+    for (let col = 0; col <= cena.colunas; col++) {
+      let vista = false;
+      if (col < cena.colunas && celulaLigada(parede, col, lin)) {
+        for (let dl = -1; dl <= 1 && !vista; dl++) {
+          for (let dc = -1; dc <= 1 && !vista; dc++) vista = celulaLigada(explorada, col + dc, lin + dl);
+        }
+      }
+      if (vista && inicio === -1) inicio = col;
+      if (!vista && inicio !== -1) { tiras.push([inicio, lin, col - inicio, 1]); inicio = -1; }
+    }
+  }
+  return tiras;
+}
+
+/* O token de um combatente na cena: pelo id (tokens novos) ou, nos
+   tokens antigos sem o id, pelo nome — a mesma ligação do acoes.js
+   (trazerCombatentesAoMapa). */
+function tokenDoCombatente(cena, x) {
+  return (cena.tokens || []).find(function (t) {
+    return t.tipo !== 'heroi' && (t.combatenteId ? t.combatenteId === x.id : t.nome === x.nome);
+  }) || null;
+}
+
 function cenaPublica(estado, meu, jogadorId) {
   const cena = cenaEmJogo(estado);
   if (!cena) return null;
+  const olhar = olharDaCena(cena);
+  const minha = donoDaArea(jogadorId);
 
   return {
     id: cena.id, nome: cena.nome, visibilidade: cena.visibilidade,
     colunas: cena.colunas, linhas: cena.linhas,
-    paredes: cena.paredes.map(function (p) { return p.slice(); }),
+    paredes: olhar ? paredesVistas(cena, olhar.explorada) : cena.paredes.map(function (p) { return p.slice(); }),
     imagem: cena.imagem,
     /* A calibração da grade (fase 3): sem ela, o 3D esticaria a imagem. */
     grade: cena.grade,
+    /* A névoa: só a camada EXPLORADA (é o que se desenha escuro ou não).
+       Sem névoa, null — a tela desenha tudo à mostra. */
+    nevoa: olhar ? { exploradas: NEVOA ? NEVOA.paraTexto(olhar.explorada) : '' } : null,
     marcadores: [],
-    areas: (cena.areas || []).map(function (a) {
-      return { id: a.id, x: a.x, y: a.y, raio: a.raio, nome: a.nome, minha: a.dono === donoDaArea(jogadorId) };
+    /* As áreas dos jogadores vão sempre (são da party). As do Mestre,
+       só com o centro numa célula visível: uma área marcada na névoa
+       contaria onde está o perigo. */
+    areas: (cena.areas || []).filter(function (a) {
+      if (!olhar || a.dono !== 'mestre') return true;
+      return celulaLigada(olhar.visivel, Math.min(cena.colunas - 1, Math.floor(a.x)), Math.min(cena.linhas - 1, Math.floor(a.y)));
+    }).map(function (a) {
+      return { id: a.id, x: a.x, y: a.y, raio: a.raio, nome: a.nome, minha: a.dono === minha };
     }),
-    tokens: cena.tokens.map(function (t) {
+    tokens: cena.tokens.filter(function (t) { return tokenAVista(t, olhar); }).map(function (t) {
       return { id: t.id, nome: t.nome, inicial: t.inicial, tipo: t.tipo, col: t.col, lin: t.lin, meu: !!(meu && t.heroiId === meu.id),
         /* A figura (fase 5). O heroiId NÃO vai: o jogador só sabe qual é o
            dele (meu); de quem são os outros é do Mestre. */
@@ -240,7 +329,11 @@ function cenaPublica(estado, meu, jogadorId) {
      - CA de inimigo, nunca (é o que se descobre errando o ataque);
      - a 'nota' de cada combatente fica de fora: é anotação do Mestre
        ("Drenar Vida usado", "Garras paralisantes");
-     - as condições ficam: estar caído ou amedrontado se vê. */
+     - as condições ficam: estar caído ou amedrontado se vê;
+     - inimigo com token NA NÉVOA da cena em jogo não vem (nem o nome,
+       nem a iniciativa, nem a vez): a lista contaria quem está
+       escondido. Na vez dele, ninguém aparece com a vez. Inimigo sem
+       token no mapa continua vindo: o Mestre o pôs na luta sem lugar. */
 function combatePublico(estado, meu) {
   const combate = estado.combate;
   if (!combate || (!combate.ativo && !(combate.combatentes || []).length)) return null;
@@ -251,11 +344,19 @@ function combatePublico(estado, meu) {
      inimigos não sai desta função. */
   const vez = lista.find(function (x) { return !x.agiu && x.pv > 0; });
 
+  const cena = cenaEmJogo(estado);
+  const olhar = olharDaCena(cena);
+  const aVista = function (x) {
+    if (!olhar || x.tipo === 'heroi') return true;
+    const token = tokenDoCombatente(cena, x);
+    return !token || tokenAVista(token, olhar);
+  };
+
   return {
     ativo: !!combate.ativo,
     rodada: combate.rodada,
     encontro: combate.encontro || '',
-    combatentes: lista.map(function (x) {
+    combatentes: lista.filter(aVista).map(function (x) {
       const aliado = x.tipo === 'heroi';
       const publico = {
         id: x.id, nome: x.nome, tipo: aliado ? 'heroi' : 'inimigo',
@@ -432,11 +533,21 @@ const ACOES_JOGADOR = {
     const lin = inteiro(dados.lin, 0, cena.linhas - 1, null);
     if (col === null || lin === null) return { erro: 'Casa inválida.' };
     if (col === token.col && lin === token.lin) return {};
+    /* A névoa: o jogador só anda no que a party já explorou. A recusa é
+       a MESMA para qualquer célula escondida, e vem ANTES de olhar
+       parede e ocupante — "Ali tem parede" ou "casa ocupada" contariam o
+       que a névoa esconde. Quem leva uma figura para o escuro é o Mestre. */
+    const olhar = olharDaCena(cena);
+    if (olhar && !celulaLigada(olhar.explorada, col, lin)) return { erro: 'Essa área ainda não foi revelada.' };
     const parede = (cena.paredes || []).some(function (p) {
       return col >= p[0] && col < p[0] + p[2] && lin >= p[1] && lin < p[1] + p[3];
     });
     if (parede) return { erro: 'Ali tem parede.' };
-    if (cena.tokens.some(function (t) { return t !== token && t.col === col && t.lin === lin; })) return { erro: 'Essa casa já está ocupada.' };
+    /* Ocupada por quem o jogador NÃO vê (explorada, mas fora da visão
+       atual — só acontece quando a visão automática existir): a resposta
+       não diz por quê. */
+    const ocupante = cena.tokens.find(function (t) { return t !== token && t.col === col && t.lin === lin; });
+    if (ocupante) return { erro: tokenAVista(ocupante, olhar) ? 'Essa casa já está ocupada.' : 'Não dá para ir até lá.' };
     token.col = col;
     token.lin = lin;
     return {};
