@@ -365,14 +365,19 @@ function tokenDoHeroi(cena, heroi) {
 }
 
 /* Um token novo numa célula livre perto do meio. Sem lugar (ou com 200
-   tokens), não entra — e devolve false. */
-function colocarToken(cena, nome, tipo, heroi) {
+   tokens), não entra — e devolve false. O token de um combatente guarda
+   o id dele (combatenteId): é assim que o visao.js sabe que o Orc da
+   iniciativa é ESTE token, e o tira da lista do jogador quando o token
+   está na névoa. Antes, a ligação era só pelo nome (ainda vale para os
+   tokens antigos, que não têm o id). */
+function colocarToken(cena, nome, tipo, heroi, combatenteId) {
   if (cena.tokens.length >= 200) return false;
   const livre = celulaLivre(cena);
   if (!livre) return false;
   const nomeToken = String(nome || '?').slice(0, 60) || '?';
   const token = { id: novoId('t'), nome: nomeToken, inicial: nomeToken.charAt(0).toUpperCase(), tipo: tipo, col: livre.col, lin: livre.lin };
   if (heroi) token.heroiId = heroi.id;
+  if (!heroi && idValido(combatenteId)) token.combatenteId = combatenteId;
   cena.tokens.push(token);
   return true;
 }
@@ -406,6 +411,7 @@ function cenaValida(c) {
     const nomeToken = texto(t.nome, 60) || '?';
     const token = Object.assign({ id: t.id, nome: nomeToken, inicial: nomeToken.charAt(0).toUpperCase(), tipo: t.tipo === 'heroi' ? 'heroi' : 'inimigo' }, dentro(t));
     if (token.tipo === 'heroi' && idValido(t.heroiId)) token.heroiId = t.heroiId;
+    if (token.tipo !== 'heroi' && idValido(t.combatenteId)) token.combatenteId = t.combatenteId;
     /* A figura volta com o token (o "desfazer" de uma cena apagada). */
     token.modelo = t.modelo; token.direcao = t.direcao; token.tamanho = t.tamanho;
     MODELO.conferirFigura(token);
@@ -1132,8 +1138,8 @@ const ACOES = {
     combateDe(estado).combatentes.forEach(function (combatente) {
       if (combatente.pv <= 0) return;
       const heroi = combatente.heroiId ? acharHeroi(estado, combatente.heroiId) : null;
-      if (heroi ? tokenDoHeroi(cena, heroi) : cena.tokens.some(function (t) { return t.nome === combatente.nome; })) return;
-      if (colocarToken(cena, combatente.nome, combatente.tipo === 'heroi' ? 'heroi' : 'inimigo', heroi)) entraram += 1;
+      if (heroi ? tokenDoHeroi(cena, heroi) : cena.tokens.some(function (t) { return t.combatenteId ? t.combatenteId === combatente.id : t.nome === combatente.nome; })) return;
+      if (colocarToken(cena, combatente.nome, combatente.tipo === 'heroi' ? 'heroi' : 'inimigo', heroi, combatente.id)) entraram += 1;
     });
     if (!entraram) return { erro: 'Todo mundo do combate já está no mapa.' };
     return { entraram: entraram };

@@ -19,6 +19,9 @@ const beto = { papel: 'jogador', jogadorId: 'beto', nome: 'Beto' };
 ok(aplicarAcaoJogador('moverMeuToken', estado, ana, { col: 1, lin: 1 }).erro, 'sem cena nenhuma: recusado');
 
 const c = ACOES.salvarCena(estado, { nome: 'Cripta', colunas: 10, linhas: 8, contorno: true });
+/* Cena nova nasce com névoa (nevoa.js); aqui o assunto é andar, sem névoa.
+   Andar NA névoa: testes/acoes/nevoa-visao.test.cjs. */
+ACOES.ligarNevoa(estado, { cenaId: c.id, ativa: false });
 const cena = estado.cenas[0];
 /* Um token antigo, de antes do heroiId, com o nome da Lyra. */
 cena.tokens.push({ id: 'tVelho', nome: 'Lyra', inicial: 'L', tipo: 'heroi', col: 2, lin: 2 });

@@ -24,6 +24,12 @@ await ir('mapas.html');
 await js(`document.querySelector('[data-acao="nova-cena"]').click()`);
 await js(`document.getElementById('cenaNome').value='Salão'; document.getElementById('cenaColunas').value='16'; document.getElementById('cenaLinhas').value='12'; document.getElementById('cenaLinhas').dispatchEvent(new Event('input')); document.getElementById('salvarCena').click()`);
 await espera(300);
+/* A cena nova nasce com a Névoa de Guerra ligada e toda escondida
+   (decisão A). Este roteiro é sobre a medição em área, não sobre a
+   névoa: ela é desligada SÓ nesta cena de teste. (Com névoa, a área do
+   Mestre numa célula escondida NÃO vai para o jogador — é a regra, e
+   está em testes/acoes/nevoa-visao.test.cjs.) */
+ok(!(await js(`Acoes.executar('ligarNevoa', { cenaId: Estado.cenas[0].id, ativa: false }).erro || ''`)) && await js(`Estado.cenas[0].nevoa.ativa === false`), 'cena de teste sem névoa (o assunto aqui é a área)');
 /* Digitar na janela de cena marcava o formulário de dentro como "sujo",
    e a marca ficava depois de fechar: a tela parava de redesenhar. */
 ok(await js(`!Layout.ocupado() && !AvisoSaida.haPendencia()`), 'criar a cena e fechar a janela não deixa a tela "ocupada" (ela segue redesenhando)');

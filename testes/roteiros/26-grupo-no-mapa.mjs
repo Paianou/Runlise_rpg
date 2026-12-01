@@ -27,6 +27,12 @@ await ir('mapas.html');
 await js(`document.querySelector('[data-acao="nova-cena"]').click()`);
 await js(`document.getElementById('cenaNome').value='Torre'; document.getElementById('cenaColunas').value='10'; document.getElementById('cenaLinhas').value='8'; document.getElementById('cenaLinhas').dispatchEvent(new Event('input')); document.getElementById('salvarCena').click()`);
 await espera(300);
+/* A cena nova nasce com a Névoa de Guerra ligada e toda escondida
+   (decisão A). Este roteiro é sobre o grupo e o andar, não sobre a
+   névoa: ela é desligada SÓ nesta cena de teste, pela mesma ação do
+   Mestre. Andar na névoa tem roteiro próprio (MESA3D.md, etapa 7) e
+   está no 38 (névoa + 3D) e no testes/acoes/nevoa-visao.test.cjs. */
+ok(!(await js(`Acoes.executar('ligarNevoa', { cenaId: Estado.cenas[0].id, ativa: false }).erro || ''`)) && await js(`Estado.cenas[0].nevoa.ativa === false`), 'cena de teste sem névoa (o assunto aqui é andar)');
 ok(await js(`!!document.querySelector('[data-acao="trazer-grupo"]') && !!document.querySelector('[data-acao="trazer"]')`), 'Mapas: "Trazer o grupo" ao lado de "Trazer combatentes"');
 await js(`document.querySelector('[data-acao="trazer-grupo"]').click()`); await espera(300);
 ok(await js(`Estado.cenas[0].tokens.length===1 && Estado.cenas[0].tokens[0].nome==='Lyra' && Estado.cenas[0].tokens[0].heroiId===Estado.herois[0].id`), 'a Lyra entra no mapa, ligada ao herói (heroiId), sem combate nenhum');
