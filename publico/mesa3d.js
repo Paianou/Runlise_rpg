@@ -665,14 +665,27 @@ const Mesa3D = {
     const plano = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const alvo = new THREE.Vector3();
 
+    /* AS MATRIZES DE AGORA, NÃO AS DO ÚLTIMO QUADRO
+       O Three.js só atualiza a posição de cada objeto no mundo (o
+       matrixWorld) quando desenha — e a mesa desenha por
+       requestAnimationFrame, que o navegador PARA numa aba em segundo
+       plano. Uma figura que mudou de célula (ou a câmera que mudou de
+       ângulo) sem quadro desenhado ainda estaria, para o raio, no lugar
+       antigo: o clique não a pegava. Antes de lançar o raio, as duas
+       atualizações que o desenho faria — as mesmas contas, só mais
+       cedo; nada muda na tela. (Os ossos das figuras só se atualizam no
+       desenho; sem quadro, o raio pega a figura pela BASE, que é malha
+       comum — basta para saber qual é.) */
     function lerPonto(evento) {
       const caixa = self.canvas.getBoundingClientRect();
       ponto.x = ((evento.clientX - caixa.left) / caixa.width) * 2 - 1;
       ponto.y = -((evento.clientY - caixa.top) / caixa.height) * 2 + 1;
+      self.camera.updateMatrixWorld();
       raio.setFromCamera(ponto, self.camera);
     }
     function figuraSob(evento) {
       lerPonto(evento);
+      self.grupoFiguras.updateMatrixWorld(true);
       const batidas = raio.intersectObjects(self.grupoFiguras.children, true);
       for (let i = 0; i < batidas.length; i++) {
         let o = batidas[i].object;
