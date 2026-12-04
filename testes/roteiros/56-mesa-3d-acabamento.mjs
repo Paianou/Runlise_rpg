@@ -23,6 +23,11 @@ await ir('mapas.html');
 await js(`document.querySelector('[data-acao="nova-cena"]').click()`);
 await js(`document.getElementById('cenaNome').value='Salão'; document.getElementById('cenaColunas').value='12'; document.getElementById('cenaLinhas').value='8'; document.getElementById('cenaLinhas').dispatchEvent(new Event('input')); document.getElementById('salvarCena').click()`);
 await espera(300);
+/* A cena nova nasce com a Névoa de Guerra ligada e toda escondida
+   (decisão A do MESA3D.md). Este roteiro é sobre as figuras, não sobre a
+   névoa: ela é desligada SÓ nesta cena de teste, pela mesma ação do
+   Mestre (como no 26). A névoa na mesa 3D tem roteiros próprios (42, 46). */
+ok(!(await js(`Acoes.executar('ligarNevoa', { cenaId: Estado.cenas[0].id, ativa: false }).erro || ''`)) && await js(`Estado.cenas[0].nevoa.ativa === false`) && await aguardar(`T.gravado().then(e=>!!e.cenas[0].nevoa && e.cenas[0].nevoa.ativa===false)`), 'cena de teste sem névoa (o assunto aqui são as figuras)');
 await js(`document.querySelector('[data-acao="trazer-grupo"]').click()`); await espera(300);
 await js(`(async()=>{const e=await T.gravado(); const c=e.cenas[0]; c.paredes=[[0,0,12,1],[0,7,12,1],[0,1,1,6],[11,1,1,6],[5,3,1,3]]; c.tokens.push({id:'tv1',nome:'Esqueleto',inicial:'E',tipo:'inimigo',col:8,lin:3}); c.tokens[0].col=3; c.tokens[0].lin=4; await T.trocar(e);})()`);
 await espera(500);

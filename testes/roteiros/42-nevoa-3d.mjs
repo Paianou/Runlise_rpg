@@ -215,7 +215,11 @@ await vistas('tudo escondido', true);
 
 /* Heróis no escuro, inimigo fora */
 ok(await ana.js(`(()=>{const n=[...Mesa3D.figuras.values()].map(f=>f.texto).sort().join(); return n==='Bram,Lyra' && [...Mesa3D.figuras.values()].every(f=>f.grupo.visible!==false);})()`), 'Lyra e Bram (aliado no escuro) estão na mesa 3D');
-ok(await ana.js(`(async()=>{ ${AJUDA} Mesa3D.deCima(); const c=__n3d.px([[10.5,6.5],[3.5,4.5]]); return !!c[0] && !__n3d.escuro(c[0]) && !!c[1] && !__n3d.escuro(c[1]); })()`), 'de cima, as duas figuras aparecem por cima da névoa (o pixel delas não é o escuro)');
+/* O nome de cada figura fica acima da cabeça, numa pílula escura (fase 8):
+   de cima, ele cobre o centro da figura. A leitura é da FIGURA contra a
+   névoa, então os nomes saem só durante a leitura e voltam logo depois —
+   o limite de "escuro" é o mesmo. */
+ok(await ana.js(`(async()=>{ ${AJUDA} Mesa3D.deCima(); const nomes=[]; Mesa3D.figuras.forEach(f=>f.grupo.traverse(o=>{ if (o.isSprite && o.name==='nome' && o.visible) { nomes.push(o); o.visible=false; } })); let c; try { c=__n3d.px([[10.5,6.5],[3.5,4.5]]); } finally { nomes.forEach(o=>{ o.visible=true; }); Mesa3D.pedirQuadro(); } return nomes.length===2 && !!c[0] && !__n3d.escuro(c[0]) && !!c[1] && !__n3d.escuro(c[1]); })()`), 'de cima, as duas figuras aparecem por cima da névoa (o pixel delas não é o escuro; os nomes fora da leitura)');
 ok(await ana.js(`(()=>{const ids=[]; Mesa3D.cena3d.traverse(o=>{ if (o.userData && o.userData.tokenId) ids.push(o.userData.tokenId); }); return !ids.includes('tv1') && JSON.stringify(Conexao.visao).indexOf('Esqueleto')===-1;})()`), 'o Esqueleto escondido não chega nem existe na cena 3D');
 
 /* ---- 2. Parcialmente revelado, em tempo real ---- */
