@@ -5,6 +5,10 @@ data/
 # data/ inteira, com os segredos — nunca sobem para o Git.
 copias/
 
+# Os backups baixados do site (Configurações → Baixar backup): levam a
+# campanha inteira — nunca sobem para o Git.
+runlise-site-*.json
+
 # O que os testes geram (fotos de tela, downloads, perfil do navegador)
 testes/saida/
 

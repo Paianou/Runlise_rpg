@@ -32,8 +32,20 @@ const antes = await js(`Dados3D.ativa()`);
 await js(`document.querySelector('#configuracoes [data-acao="alternar-animacao"]').focus(); document.querySelector('#configuracoes [data-acao="alternar-animacao"]').click()`); await espera(100);
 ok(await js(`Dados3D.ativa()`) === !antes && await js(`document.querySelector('#configuracoes [data-acao="alternar-animacao"]').getAttribute('aria-pressed')`) === String(!antes), 'Preferências: a animação dos dados liga e desliga (a mesma de antes, Dados3D)');
 ok(await js(`document.activeElement === document.querySelector('#configuracoes [data-acao="alternar-animacao"]')`), '…e o foco fica no botão');
+/* O backup baixado vai para a pasta de saída deste roteiro (o mesmo do
+   10-backup) — sem isto, o navegador o salvava na pasta Downloads do
+   Windows de quem roda os testes, um arquivo a cada bateria. */
+const BAIXADOS = path.join(AQUI, 'baixados');
+rmSync(BAIXADOS, { recursive: true, force: true }); mkdirSync(BAIXADOS, { recursive: true });
+await cmd('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: BAIXADOS });
 await js(`document.querySelector('#configuracoes [data-acao="baixar-backup"]').click()`);
 ok(await aguardar(`/Último backup desta campanha neste computador: hoje/.test(document.getElementById('configuracoes').textContent)`), 'Baixar backup: baixa e a seção diz "hoje"');
+{
+  const { readdirSync } = await import('node:fs');
+  let baixados = [];
+  for (let i = 0; i < 50 && !baixados.length; i++) { baixados = readdirSync(BAIXADOS).filter((f) => f.endsWith('.json')); if (!baixados.length) await espera(100); }
+  ok(baixados.length === 1 && /^runlise-site-\d{4}-\d{2}-\d{2}\.json$/.test(baixados[0]), '…e o arquivo fica na pasta de saída do roteiro (' + (baixados.join(', ') || 'nenhum em 5 s') + ')');
+}
 ok(await js(`getComputedStyle(document.querySelector('#configuracoes a.mini-botao')).textDecorationLine === 'none'`), 'os links com cara de botão não ficam sublinhados');
 
 /* ---- o jogador ---- */
