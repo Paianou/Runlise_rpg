@@ -500,8 +500,13 @@ function todosMonstros() {
   /* Os do livro não se editam: a foto que o Mestre põe neles fica
      guardada à parte, na campanha, pelo nome (fotosMonstros). */
   const fotos = Estado.fotosMonstros || {};
+  /* A figura 3D, idem (figurasMonstros; MESA3D.md, fase 7). */
+  const figuras = Estado.figurasMonstros || {};
   const prontos = (typeof BESTIARIO !== 'undefined' ? BESTIARIO : []).map(function (b) {
-    return fotos[b.nome] ? Object.assign({}, b, { foto: fotos[b.nome] }) : b;
+    const extra = {};
+    if (fotos[b.nome]) extra.foto = fotos[b.nome];
+    if (figuras[b.nome]) extra.figura = figuras[b.nome];
+    return Object.keys(extra).length ? Object.assign({}, b, extra) : b;
   });
   const meus = (Estado.monstrosMeus || []).map(function (m) {
     return Object.assign({}, m, { meu: true });

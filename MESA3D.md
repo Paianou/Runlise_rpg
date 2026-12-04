@@ -110,8 +110,8 @@ cor e base, e um dia imagem → figura).
 | 4 | `figuras/` + `catalogo.js` | Os modelos, com a licença conferida | **feito** (2026-11-12): 9 figuras KayKit CC0, 230–370 KB cada |
 | 5 | Figuras no `mesa3d.js` + `direcao`/`modelo`/`tamanho` nas ações | Figuras em pé, arrastar, girar, em tempo real | **feito** (2026-11-18), pelo Mestre |
 | 6 | Jogador em 3D (`jogador-mesa.js`) | A própria figura, na vez dele | **feito** (2026-11-29) |
-| 7 | Escolha da figura (ficha, bestiário) | O jogador escolhe a sua; o Mestre, as dos monstros | |
-| 8 | Luz, sombras, celular, "reduzir movimento" | Acabamento e testes em roteiro | |
+| 7 | Escolha da figura (ficha, bestiário) | O jogador escolhe a sua; o Mestre, as dos monstros | **feito** (2026-11-30) |
+| 8 | Luz, sombras, celular, "reduzir movimento" | Acabamento e testes em roteiro | **feito** (2026-11-30) |
 
 Depois: visão e névoa no servidor; portas e objetos; a Oficina com
 imagem → figura (recorte 3D; IA depois); altura por parede; importar a
@@ -153,8 +153,9 @@ foto de qualquer arquivo para a Oficina.
   vez: cada figura precisa do próprio esqueleto (o .glb é "skinned").
 - Limitação conhecida: no 2D, uma figura grande ainda aparece numa célula
   só. O 3D ocupa 2 × 2 / 3 × 3.
-- O roteiro 28 tem uma checagem que falha às vezes com a máquina ocupada
-  (já documentado nele); sozinho, passa.
+- (Resolvido na fase 8: a falha "de vez em quando" do roteiro 28 era o
+  sorteio de iniciativa — às vezes a vez era da própria jogadora, e o
+  cartão diz "Sua vez". O teste agora compara com a vez do servidor.)
 
 ## Notas da fase 6 (o jogador em 3D)
 
@@ -170,6 +171,53 @@ foto de qualquer arquivo para a Oficina.
 - Roteiro `testes/roteiros/38-mesa-3d.mjs` cobre as fases 5 e 6 (Mestre e
   jogadora, arrastar de verdade com o mouse, vez no combate, recusa do
   servidor, 2D de volta).
+
+## Notas da fase 7 (escolher a figura)
+
+- Quem decide a figura de um token, em ordem (`CATALOGO_FIGURAS.daMesa`,
+  a MESMA função no servidor e na tela do Mestre): o painel do token →
+  a ficha do herói (`heroi.figura`) ou o bestiário (`monstrosMeus[].figura`;
+  `figurasMonstros[nome]` para os do livro) → a sugestão pela classe/nome.
+  "Lobo 2" acha o Lobo do bestiário (o número do `nomeLivre`).
+- Ação nova do Mestre `mudarFiguraMonstro` (a mesma regra da foto). A do
+  jogador vai no `salvarHeroi`, conferida contra o catálogo ('' = pela
+  classe, e apaga a escolha antiga).
+- Tamanhos: os seis do SRD 5.1 ("Size Categories"; Imenso = 4 × 4). O do
+  livro entra no token quando o monstro entra no combate
+  (`token.tamanhoDoLivro`), à parte do `token.tamanho` (a escolha à mão do
+  painel) — assim "Do bestiário" volta ao Grande. Halfling e gnomo são
+  Pequenos (SRD, raças).
+- Testes: `testes/acoes/figuras.test.cjs` e o roteiro 55 (`55-escolher-figura`;
+  era o 39 no main, renumerado na integração com a Névoa).
+- Para a fase 8: na tela do jogador, o "Enquadrar" deixa a mesa pequena no
+  quadro (folga demais). → resolvido na fase 8.
+
+## Notas da fase 8 (acabamento)
+
+- Enquadrar: a aba do jogador montava o 3D com a caixa ainda fora da
+  página (largura 0) e a câmera ia longe demais. Agora o enquadrar espera
+  a caixa ter tamanho (`medida`, `enquadrarPendente`, ResizeObserver).
+- Celular: botões "Girar à esquerda/direita" na barra do 3D (só com uma
+  figura selecionada que quem olha pode mexer; servem também ao teclado);
+  a barra quebra em linhas; a legenda fala de dedos, não de botão direito
+  (`pointer: coarse`); sombra a 1024 em tela de toque.
+- "Reduzir movimento": a câmera sem inércia, e vale na hora se a pessoa
+  mudar a preferência com a página aberta.
+- Luz: paredes em grafite mais claro que o tampo (antes sumiam), céu mais
+  forte (os lados das paredes não ficam pretos), exposição 1,12. Os nomes
+  das figuras têm tamanho fixo na tela, apoiados acima da cabeça.
+- Roteiro 56 (`56-mesa-3d-acabamento`; era o 40 no main): computador e
+  celular emulado com toque.
+
+## O plano das 8 fases está completo. O que vem depois
+
+Paredes, régua e marcadores dentro do 3D (hoje: no 2D); visão e névoa no
+servidor; portas e objetos; mais figuras (monstros não humanoides —
+Quaternius); a Oficina de Miniaturas.
+
+(Integração com o branch da Névoa, 2026-12-03: a névoa no servidor veio
+a seguir — as seções abaixo. A câmera do jogador começa de cima (etapa A)
+e o "Enquadrar" da fase 8 continua no botão.)
 
 ## A Névoa de Guerra (plano e decisões, 2026-11-30)
 
