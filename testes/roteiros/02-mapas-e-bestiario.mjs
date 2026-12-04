@@ -57,9 +57,12 @@ ok(await js(`T.gravado().then(e=>!!imagemDaCena(e.cenas[0]))`), 'a imagem da cen
 /* a imagem mora fora da campanha (servidor/imagens.js) */
 const endereco = await js(`T.gravado().then(e=>e.cenas[0].imagem)`);
 ok(/^img\/[0-9a-f]{64}\.jpg$/.test(endereco) && await js(`Estado.cenas[0].imagem===${JSON.stringify(endereco)}`), 'na campanha, o mapa virou só um endereço: ' + endereco.slice(0, 16) + '…');
-const respostaImg = await fetch(SITE + endereco);
-const corpoImg = Buffer.from(await respostaImg.arrayBuffer());
-ok(respostaImg.status === 200 && respostaImg.headers.get('content-type') === 'image/jpeg' && /immutable/.test(respostaImg.headers.get('cache-control') || '') && corpoImg[0] === 0xFF && corpoImg[1] === 0xD8, 'o servidor entrega o JPEG, com cache longo (o navegador baixa cada mapa uma vez)');
+/* Desde a etapa 6.4 (MESA3D.md) o MAPA de uma cena só sai do /img para o
+   Mestre, com o cookie dele, e sem cache longo ("private, no-cache": cada
+   uso passa pela tranca). Sem o cookie, 404 — como imagem que não existe. */
+const respostaImg = JSON.parse(await js(`(async()=>{ const r = await fetch(${JSON.stringify(endereco)}); const b = new Uint8Array(await r.arrayBuffer()); return JSON.stringify({ status: r.status, tipo: r.headers.get('content-type'), cache: r.headers.get('cache-control'), b0: b[0], b1: b[1] }); })()`));
+ok(respostaImg.status === 200 && respostaImg.tipo === 'image/jpeg' && respostaImg.cache === 'private, no-cache' && respostaImg.b0 === 0xFF && respostaImg.b1 === 0xD8, 'o servidor entrega o JPEG ao Mestre (com o cookie dele), "private, no-cache"');
+ok((await fetch(SITE + endereco)).status === 404, 'sem o cookie do Mestre, o mapa não sai do /img (404)');
 ok((await fetch(SITE + 'img/' + 'a'.repeat(64) + '.jpg')).status === 404 && (await fetch(SITE + 'img/..%2Fcampanhas')).status === 404, 'imagem que não existe, ou nome que não é de imagem: 404');
 ok(await js(`JSON.stringify(Estado).length < 20000`), 'a campanha que viaja a cada mudança ficou leve: ' + await js(`JSON.stringify(Estado).length`) + ' letras');
 

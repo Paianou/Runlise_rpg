@@ -33,13 +33,13 @@
    novo nasce escondido até alguém decidir mostrá-lo.
    =================================================================== */
 
-const { visaoDoJogador, canalPrivado, mensagensDoJogador, LIMITE_TEXTO_MENSAGEM, ACOES_JOGADOR, aplicarAcaoJogador, Sorte } = (function () {
+const { visaoDoJogador, canalPrivado, mensagensDoJogador, LIMITE_TEXTO_MENSAGEM, ACOES_JOGADOR, aplicarAcaoJogador, Sorte, cenaEmJogo, olharDaCena } = (function () {
 
 /* As regras que vêm do modelo.js: no navegador, ele já foi carregado
    antes deste arquivo; no Node, entra por require(). */
 const modelo = (typeof require === 'function' && typeof module !== 'undefined')
   ? require('./modelo.js')
-  : { retratoSeguro: retratoSeguro, regrasPersonagem: regrasPersonagem, marcarAreaNaCena: marcarAreaNaCena };
+  : { retratoSeguro: retratoSeguro, regrasPersonagem: regrasPersonagem, marcarAreaNaCena: marcarAreaNaCena, imagemDaCena: imagemDaCena };
 /* A Névoa de Guerra (nevoa.js): do mesmo jeito. No navegador, a página
    carrega o nevoa.js antes deste arquivo. */
 const NEVOA = (typeof require === 'function' && typeof module !== 'undefined')
@@ -58,7 +58,10 @@ function palavraDeVida(pv, pvMax) {
 }
 
 
-function visaoDoJogador(estado, jogadorId) {
+/* opcoes.mapaEmLadrilhos (servidor/mesa.js, a chave do MESA3D.md etapa
+   6): a cena vai SEM o endereço da imagem — o mapa chega em ladrilhos,
+   pedidos pelo socket (mapa:plano, mapa:ladrilhos). */
+function visaoDoJogador(estado, jogadorId, opcoes) {
   const c = estado.campanha;
   const herois = estado.herois || [];
   const meu = herois.find(function (h) { return h.dono === jogadorId; }) || null;
@@ -106,7 +109,7 @@ function visaoDoJogador(estado, jogadorId) {
       };
     }),
 
-    cena: cenaPublica(estado, meu, jogadorId),
+    cena: cenaPublica(estado, meu, jogadorId, opcoes),
     combate: combatePublico(estado, meu),
 
     /* Do diário, só o que a party viveu: o resumo. As notas do Mestre
@@ -288,17 +291,24 @@ function tokenDoCombatente(cena, x) {
   }) || null;
 }
 
-function cenaPublica(estado, meu, jogadorId) {
+function cenaPublica(estado, meu, jogadorId, opcoes) {
   const cena = cenaEmJogo(estado);
   if (!cena) return null;
   const olhar = olharDaCena(cena);
   const minha = donoDaArea(jogadorId);
+  const emLadrilhos = !!(opcoes && opcoes.mapaEmLadrilhos);
 
   return {
     id: cena.id, nome: cena.nome, visibilidade: cena.visibilidade,
     colunas: cena.colunas, linhas: cena.linhas,
     paredes: olhar ? paredesVistas(cena, olhar.explorada) : cena.paredes.map(function (p) { return p.slice(); }),
-    imagem: cena.imagem,
+    /* O mapa em ladrilhos: o endereço da imagem NÃO vai (com ele, o
+       jogador baixaria o mapa inteiro); vai só "esta cena tem mapa". */
+    imagem: emLadrilhos ? null : cena.imagem,
+    /* "mapa": uma marca opaca (opcoes.marcaDoMapa, do servidor) que
+       muda quando a imagem ou a calibração mudam — o navegador sabe que
+       precisa pedir de novo sem saber que imagem é. Sem imagem, false. */
+    mapa: emLadrilhos ? (modelo.imagemDaCena(cena) ? (opcoes.marcaDoMapa ? opcoes.marcaDoMapa(cena) : true) : false) : undefined,
     /* A calibração da grade (fase 3): sem ela, o 3D esticaria a imagem. */
     grade: cena.grade,
     /* A névoa: só a camada EXPLORADA (é o que se desenha escuro ou não).
@@ -761,7 +771,10 @@ function aplicarAcaoJogador(nome, estado, sessao, dados) {
 }
 
 return { visaoDoJogador: visaoDoJogador, canalPrivado: canalPrivado, mensagensDoJogador: mensagensDoJogador,
-  LIMITE_TEXTO_MENSAGEM: LIMITE_TEXTO_MENSAGEM, ACOES_JOGADOR: ACOES_JOGADOR, aplicarAcaoJogador: aplicarAcaoJogador, Sorte: Sorte };
+  LIMITE_TEXTO_MENSAGEM: LIMITE_TEXTO_MENSAGEM, ACOES_JOGADOR: ACOES_JOGADOR, aplicarAcaoJogador: aplicarAcaoJogador, Sorte: Sorte,
+  /* As mesmas regras para o pedido dos ladrilhos (servidor/mesa.js): a
+     cena em jogo e o que a party explorou nela. */
+  cenaEmJogo: cenaEmJogo, olharDaCena: olharDaCena };
 })();
 
 
@@ -834,5 +847,5 @@ function enviarMensagem(sessao, canal, texto) {
 
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { visaoDoJogador: visaoDoJogador, canalPrivado: canalPrivado, mensagensDoJogador: mensagensDoJogador, ACOES_JOGADOR: ACOES_JOGADOR, aplicarAcaoJogador: aplicarAcaoJogador, Sorte: Sorte };
+  module.exports = { visaoDoJogador: visaoDoJogador, canalPrivado: canalPrivado, mensagensDoJogador: mensagensDoJogador, ACOES_JOGADOR: ACOES_JOGADOR, aplicarAcaoJogador: aplicarAcaoJogador, Sorte: Sorte, cenaEmJogo: cenaEmJogo, olharDaCena: olharDaCena };
 }
