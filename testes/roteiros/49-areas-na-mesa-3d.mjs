@@ -70,7 +70,10 @@ const escuro = (c) => !!c && Math.max(...c) < 45;
 /* A camada de áreas da página, como a mesa a montou. */
 const AREAS = `JSON.stringify((Mesa3D.areasInfo || []).map(a => ({ id: a.id, x: a.x, y: a.y, raio: a.raio, r: a.r, minha: a.minha, casas: a.casas, texto: a.texto, tracejada: a.tracejada })).sort((a, b) => a.texto < b.texto ? -1 : 1))`;
 const areas = async (quem) => JSON.parse(await quem(AREAS));
-const semFundo = [[1.3, 0.6]];   /* revelado, longe de toda área e etiqueta */
+/* Revelado, longe de toda área e etiqueta, e CHÃO: a casa (1, 0), onde
+   ficava o ponto antigo (1,3; 0,6), é parede da borda — e a parede ficou
+   mais clara na fase 8. (1,5; 1,5) é chão, fora das áreas de (3, 4) e (6, 6). */
+const semFundo = [[1.5, 1.5]];
 const antesDasAreas = (await px(ana.js, semFundo))[0];
 ok(!!antesDasAreas && antesDasAreas[2] < 60, 'antes: o chão revelado da jogadora, sem azul — ' + JSON.stringify(antesDasAreas));
 const nevoaAntes = await ana.js(`JSON.stringify(Mesa3D.nevoaInfo)`);
@@ -99,7 +102,7 @@ ok(await ana.js(`Mesa3D.areasInfo.every(a=>{ const [x,z]=Mesa3D.cena3d.getObject
 
 /* Os pixels (cores): o centro é azul forte; a casa dentro da área
    ganha azul; o chão fora, não. */
-let p = await px(ana.js, [[3, 4], [2.3, 4.6], [1.3, 0.6], [6, 6]]);
+let p = await px(ana.js, [[3, 4], [2.3, 4.6], semFundo[0], [6, 6]]);
 ok(azul(p[0]), 'pixel: o centro da área do Mestre é azul (#4d8dff) — ' + JSON.stringify(p[0]));
 ok(!!p[1] && p[1][2] - p[2][2] > 15 && p[1][2] > p[1][0] + 20, 'pixel: uma casa dentro da área (de outro: 12%, como no 2D) fica azulada; o chão fora, não — dentro ' + JSON.stringify(p[1]) + ', fora ' + JSON.stringify(p[2]));
 ok(azul(p[3]), 'pixel: o centro da área da Lyra é azul — ' + JSON.stringify(p[3]));

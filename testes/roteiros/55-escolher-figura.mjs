@@ -40,6 +40,11 @@ await ir('mapas.html');
 await js(`document.querySelector('[data-acao="nova-cena"]').click()`);
 await js(`document.getElementById('cenaNome').value='Ponte'; document.getElementById('cenaColunas').value='12'; document.getElementById('cenaLinhas').value='8'; document.getElementById('cenaLinhas').dispatchEvent(new Event('input')); document.getElementById('salvarCena').click()`);
 await espera(300);
+/* A cena nova nasce com a Névoa de Guerra ligada e toda escondida
+   (decisão A do MESA3D.md). Este roteiro é sobre as figuras, não sobre a
+   névoa: ela é desligada SÓ nesta cena de teste, pela mesma ação do
+   Mestre (como no 26). A névoa na mesa 3D tem roteiros próprios (42, 46). */
+ok(!(await js(`Acoes.executar('ligarNevoa', { cenaId: Estado.cenas[0].id, ativa: false }).erro || ''`)) && await js(`Estado.cenas[0].nevoa.ativa === false`) && await aguardar(`T.gravado().then(e=>!!e.cenas[0].nevoa && e.cenas[0].nevoa.ativa===false)`), 'cena de teste sem névoa (o assunto aqui são as figuras)');
 await js(`document.querySelector('[data-acao="trazer-grupo"]').click()`); await espera(300);
 await js(`Mapa.trazerCombatentes()`); await espera(400);
 ok(await js(`T.gravado().then(e=>{const t=e.cenas[0].tokens.find(x=>x.nome==='Ogro'); return t && t.tamanhoDoLivro==='grande' && !t.tamanho;})`), 'o token do Ogro nasce com o tamanho do livro (Grande)');
