@@ -1192,11 +1192,15 @@ const ACOES = {
   },
 
   /* A área do Mestre: uma por cena, como a de cada jogador — marcar de
-     novo muda a dele. A mesa inteira vê. */
+     novo muda a dele. A mesa inteira vê. O NOME é opcional (MESA3D.md,
+     etapa C): "Bola de Fogo", "Névoa Fétida"… — só texto, sem letras de
+     controle, até 30; vazio (ou não texto) é "Mestre", como sempre foi.
+     A área de cada jogador continua com o nome do herói (visao.js). */
   marcarArea: function (estado, dados) {
     const cena = acharCena(estado, dados.cenaId);
     if (!cena) return { erro: 'Cena não encontrada.' };
-    return regraDeArea.marcarAreaNaCena(cena, 'mestre', 'Mestre', dados, novoId('a'));
+    const nome = typeof dados.nome === 'string' ? dados.nome.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30) : '';
+    return regraDeArea.marcarAreaNaCena(cena, 'mestre', nome || 'Mestre', dados, novoId('a'));
   },
 
   /* O Mestre apaga qualquer área (a dele ou a de um jogador)… */
