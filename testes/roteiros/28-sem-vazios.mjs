@@ -71,7 +71,19 @@ ok(reg.pos === 'sticky' && reg.cartoes === 1 && reg.fundo > reg.janela - 40, 'o 
 await foto('28-combate');
 
 /* ---- Jogador › Mesa em combate: o cartão "Em combate" na lateral ---- */
-await js(`Acoes.executar('trazerParty')`); await espera(400);
+/* A party entra no combate. O trazerParty sorteia a iniciativa de quem entra
+   (d20 + bônus): com 17 ou mais, a Lyra passava à frente do Kaelen (16) e o
+   cartão dizia, com razão, "Sua vez" — a falha de vez em quando. O roteiro
+   FIXA a iniciativa dela em 5 (pelo servidor, como o resto dos dados do teste),
+   e a ordem passa a ser sempre a mesma, conferida antes do cartão. */
+await js(`Acoes.executar('trazerParty')`);
+await js(`(async()=>{ const e = await T.gravado(); const lyra = e.combate.combatentes.find(c => c.nome === 'Lyra');
+  lyra.iniciativa = 5; e.combate.combatentes.sort((a, b) => b.iniciativa - a.iniciativa || a.nome.localeCompare(b.nome));
+  await T.trocar(e); return true; })()`);
+const ORDEM = 'Dorian Corvo 22 agiu > Aparição Sombria Alpha 19 agiu > Kaelen Valerius 16 > Tharivol Aurora 14 > Carniçal de Armadura 11 > Lyanna Lunavento 9 > Lyra 5';
+const ordemDoServidor = () => js(`(async()=>{ const e = await T.gravado(); return e.combate.combatentes.map(c => c.nome + ' ' + c.iniciativa + (c.agiu ? ' agiu' : '')).join(' > '); })()`);
+ok(await aguardar(`Estado.combate.combatentes.map(c => c.nome + ' ' + c.iniciativa + (c.agiu ? ' agiu' : '')).join(' > ') === ${JSON.stringify(ORDEM)}`) && (await ordemDoServidor()) === ORDEM, 'a ordem de iniciativa é sempre a mesma, com a Lyra fixada em 5 — ' + await ordemDoServidor());
+await espera(400);
 await ana.frente();
 await ana.js(`document.querySelector('.nav-jogador [data-aba="mesa"]').click()`); await espera(400);
 ok(await aguardar(`!!document.querySelector('#lateral > .cartao-em-combate') && document.querySelector('#lateral').firstElementChild.classList.contains('cartao-em-combate')`, ana.js), 'Mesa em combate: o cartão "Em combate" no topo da coluna lateral');
