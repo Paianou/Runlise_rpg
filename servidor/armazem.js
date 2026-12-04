@@ -432,6 +432,24 @@ function criarArmazem(pastaDados, avisar) {
     return false;
   }
 
+  /* Os resumos das chaves de Mestre que a campanha aceita agora (o
+     cookie de imagens, servidor/acesso-imagens.js, é assinado com um
+     deles: trocar a chave do Mestre invalida os cookies antigos). */
+  function resumosDosMestres(id) {
+    const c = ID_CAMPANHA.test(String(id)) && campanhas.get(id);
+    return c ? c.acessos.mestres.slice() : [];
+  }
+
+  /* As campanhas que usam esta imagem (o resumo) como MAPA de cena. */
+  function campanhasComMapa(resumo) {
+    const endereco = 'img/' + resumo + '.jpg';
+    const ids = [];
+    campanhas.forEach(function (c, id) {
+      if ((c.estado.cenas || []).some(function (cena) { return cena && cena.imagem === endereco; })) ids.push(id);
+    });
+    return ids;
+  }
+
   function nomeDoJogador(id, jogadorId) {
     const c = campanhas.get(id);
     const j = c && Object.prototype.hasOwnProperty.call(c.acessos.jogadores, jogadorId) && c.acessos.jogadores[jogadorId];
@@ -793,7 +811,7 @@ function criarArmazem(pastaDados, avisar) {
   }
 
   return { carregar, listar, ler, resumo, acharPorCodigo, criar, apagar, mudou, gravarPendentes, gravarAgora,
-    conferirAcesso, nomeDoJogador, entrarComoJogador, envelopeDeBackup, temSenha, definirSenha, entrarComoMestre,
+    conferirAcesso, resumosDosMestres, campanhasComMapa, nomeDoJogador, entrarComoJogador, envelopeDeBackup, temSenha, definirSenha, entrarComoMestre,
     verificarSenha, listarAcessos, liberarJogador, renomearJogador, doDono, abrirComoDono, tirarMestresDoDono, semDonoComChave, vincularDono, donoDe, manterSoEstaChave, aplicar, limparImagens, arquivoDeImagem: imagens.arquivo };
 }
 
