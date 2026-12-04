@@ -30,6 +30,11 @@
      Planta.desenhar(cena)                          -> <svg>
      Planta.desenhar(cena, { destacar: 'Lyra' })    -> com um token aceso
      Planta.desenhar(cena, { andar: true })         -> o token meu pode ser pego
+     Planta.desenhar(cena, { nevoa: 'jogador' })    -> com a Névoa de Guerra por cima
+                                                       (só a aba Mesa do jogador pede;
+                                                       a miniatura do Mestre, não)
+     Planta.desenhar(cena, { mapa: canvas })        -> o mapa em ladrilhos no lugar da imagem
+                                                       (ladrilhos.js; só o painel do jogador)
      Planta.desenharAreas(cena, ehMinha)            -> <g> com as áreas marcadas
 
    AS ÁREAS
@@ -73,18 +78,30 @@ const Planta = {
     /* A imagem de fundo, se houver — a mesma checagem e o mesmo
        esticar da tela de Mapas. */
     const imagem = imagemDaCena(cena);
-    if (imagem) {
+    /* O mapa em ladrilhos (ladrilhos.js, MESA3D.md etapa 6.4): o painel
+       do jogador não tem o endereço da imagem; passa um <canvas> já
+       montado com os ladrilhos que o servidor mandou. Ocupa o MESMO
+       quadro que a imagem ocuparia. Nunca as duas coisas juntas. */
+    const ladrilhos = !imagem && opcoes && opcoes.mapa && opcoes.mapa.tagName === 'CANVAS' ? opcoes.mapa : null;
+    if (imagem || ladrilhos) {
       /* Onde a imagem fica em relação à grade (modelo.js, quadroDaImagem):
          sem calibração, cobre a grade; com, é maior e começa antes —
          o que sai da grade fica cortado pelo viewBox. */
       const q = quadroDaImagem(cena);
-      svg.appendChild(no('image', {
-        href: imagem, x: q.x * CELULA, y: q.y * CELULA, width: q.largura * CELULA, height: q.altura * CELULA, preserveAspectRatio: 'none'
-      }));
+      const lugar = { x: q.x * CELULA, y: q.y * CELULA, width: q.largura * CELULA, height: q.altura * CELULA };
+      if (imagem) {
+        svg.appendChild(no('image', Object.assign({ href: imagem, preserveAspectRatio: 'none' }, lugar)));
+      } else {
+        const caixa = no('foreignObject', Object.assign({ 'class': 'mapa-em-ladrilhos', 'pointer-events': 'none' }, lugar));
+        ladrilhos.style.cssText = 'display:block;width:100%;height:100%';
+        caixa.appendChild(ladrilhos);
+        svg.appendChild(caixa);
+      }
     }
+    const temFundo = !!(imagem || ladrilhos);
 
     const grade = no('g', {});
-    const traco = imagem ? 'rgba(0,0,0,.3)' : 'rgba(255,255,255,.04)';
+    const traco = temFundo ? 'rgba(0,0,0,.3)' : 'rgba(255,255,255,.04)';
     for (let c = 1; c < cena.colunas; c++) {
       grade.appendChild(no('line', {
         x1: c * CELULA, y1: 0, x2: c * CELULA, y2: altura, stroke: traco, 'stroke-width': 1
@@ -97,10 +114,15 @@ const Planta = {
     }
     svg.appendChild(grade);
 
+    /* A Névoa de Guerra (desenharNevoa, abaixo): só quando a tela pede.
+       Fica DEPOIS da imagem, da grade e da luz (cobre os três) e ANTES
+       das paredes, áreas e tokens (que ficam por cima dela). */
+    const nevoa = opcoes && opcoes.nevoa === 'jogador' ? Planta.desenharNevoa(cena) : null;
+
     /* A luz das tochas. É atmosfera, não dado — mas fica centrada no
        grupo, então ao menos aponta para onde a party está. */
     const herois = cena.tokens.filter(function (t) { return t.tipo === 'heroi'; });
-    if (herois.length && !imagem) {
+    if (herois.length && !temFundo) {
       const defs = document.createElementNS(NS, 'defs');
       const brilho = no('radialGradient', { id: 'luzTocha' });
       brilho.appendChild(no('stop', { offset: '0%', 'stop-color': 'rgba(77,141,255,.20)' }));
@@ -114,6 +136,13 @@ const Planta = {
       }, { x: 0, y: 0 });
 
       svg.appendChild(no('circle', { cx: meio.x, cy: meio.y, r: CELULA * 5, fill: 'url(#luzTocha)' }));
+    }
+
+    if (nevoa) {
+      svg.appendChild(nevoa);
+      if (nevoa.getAttribute('data-escondidas') !== '0') {
+        svg.setAttribute('aria-label', 'Planta da cena: ' + cena.nome + '. Parte da cena ainda não foi explorada.');
+      }
     }
 
     cena.paredes.forEach(function (p) {
@@ -222,12 +251,108 @@ const Planta = {
   },
 
 
+  /* A NÉVOA DE GUERRA, desenhada (etapa 3 do MESA3D.md).
+
+     Recebe a cena da VISÃO do jogador (visao.js): nela, cena.nevoa é
+     { exploradas: '<texto>' } com a névoa ligada, ou null desligada.
+     Devolve um <g> com UM <path> cobrindo cada célula não explorada,
+     ou null quando não há névoa.
+
+     Isto é só a camada visual: o que está no escuro (inimigos, paredes
+     do fundo, áreas do Mestre) o servidor já não mandou. A imagem da
+     cena não é tocada — a névoa é um desenho por cima dela.
+
+     NA DÚVIDA, ESCONDIDO. Só cena.nevoa === null (o servidor dizendo
+     "desligada") deixa sem névoa. Qualquer outra coisa — campo
+     ausente, texto estragado ou grande demais, nevoa.js não carregado
+     — vira a grade inteira coberta, nunca o mapa à mostra.
+
+     SEM FRESTAS. As células escondidas de uma linha viram uma tira só,
+     e tiras iguais em linhas seguidas viram um retângulo só — o
+     antialiasing não tem onde abrir uma linha clara entre duas casas.
+     Cada pedaço ainda passa meia unidade (de 40) para cada lado, para
+     cobrir o pixel arredondado da borda; o viewBox corta o que sair da
+     grade. Opaco, sem desfoque: nada do mapa vaza pela borda.
+
+     Tudo em unidades do viewBox (as da grade): o zoom, a largura da
+     tela e a proporção da cena escalam a névoa junto com o mapa. */
+  desenharNevoa: function (cena) {
+    if (cena.nevoa === null) return null;
+    const NS = 'http://www.w3.org/2000/svg';
+    const colunas = cena.colunas;
+    const linhas = cena.linhas;
+
+    /* 1 = explorada (à mostra). Qualquer problema: tudo 0 (escondido). */
+    let explorada = null;
+    const n = cena.nevoa;
+    if (typeof Nevoa !== 'undefined' && n && typeof n === 'object' && Nevoa.textoValido(n.exploradas)) {
+      explorada = Nevoa.doTexto(n.exploradas, colunas, linhas).celulas;
+    }
+    function escondida(col, lin) {
+      return !explorada || explorada[lin * colunas + col] !== 1;
+    }
+
+    /* As tiras de cada linha; uma tira igual à da linha de cima só
+       estica o retângulo dela. */
+    const retangulos = [];
+    let abertos = {};
+    let escondidas = 0;
+    for (let lin = 0; lin < linhas; lin++) {
+      const agora = {};
+      let col = 0;
+      while (col < colunas) {
+        if (!escondida(col, lin)) { col++; continue; }
+        const inicio = col;
+        while (col < colunas && escondida(col, lin)) col++;
+        escondidas += col - inicio;
+        const chave = inicio + ':' + col;
+        const r = abertos[chave] || { col: inicio, ate: col, lin: lin, altura: 0 };
+        if (!abertos[chave]) retangulos.push(r);
+        r.altura++;
+        agora[chave] = r;
+      }
+      abertos = agora;
+    }
+
+    const borda = 0.5;
+    const d = retangulos.map(function (r) {
+      return 'M' + (r.col * CELULA - borda) + ' ' + (r.lin * CELULA - borda)
+        + 'h' + ((r.ate - r.col) * CELULA + 2 * borda)
+        + 'v' + (r.altura * CELULA + 2 * borda)
+        + 'h' + (-((r.ate - r.col) * CELULA + 2 * borda)) + 'Z';
+    }).join('');
+
+    const camada = document.createElementNS(NS, 'g');
+    camada.setAttribute('class', 'nevoa-planta');
+    camada.setAttribute('pointer-events', 'none');
+    camada.setAttribute('aria-hidden', 'true');
+    camada.setAttribute('data-escondidas', String(escondidas));
+    const caminho = document.createElementNS(NS, 'path');
+    caminho.setAttribute('d', d);
+    caminho.setAttribute('fill', '#0a0c10');
+    caminho.setAttribute('fill-opacity', '1');
+    caminho.setAttribute('stroke', 'none');
+    caminho.setAttribute('shape-rendering', 'crispEdges');
+    camada.appendChild(caminho);
+    return camada;
+  },
+
+
   /* As áreas da cena. As casas que cada uma pega (casasDaArea, no
      modelo.js — a mesma conta para todos) se acendem; o círculo vai por
      cima, com a etiqueta de quem marcou e o raio. A minha (a do
      jogador olhando, ou a do Mestre na tela dele) tem traço cheio e
      casas mais acesas; as dos outros, pontilhado. Nada aqui recebe
      clique: o mapa embaixo continua respondendo. */
+  /* A etiqueta de uma área: "Nome · 6 m". O nome INTEIRO (o Mestre dá
+     nome à dele — "Bola de Fogo" —, MESA3D.md etapa C), cortado com
+     reticências passando de 20 letras. A mesma conta no 2D e no 3D. */
+  rotuloDaArea: function (area) {
+    let nome = String(area.nome || '').trim() || '?';
+    if (nome.length > 20) nome = nome.slice(0, 19).trim() + '…';
+    return nome + ' · ' + String(area.raio).replace('.', ',') + ' m';
+  },
+
   desenharAreas: function (cena, ehMinha) {
     const NS = 'http://www.w3.org/2000/svg';
     function no(tag, atributos) {
@@ -260,7 +385,7 @@ const Planta = {
       /* A etiqueta, na pílula da régua do Mestre: em cima do círculo;
          sem lugar em cima, embaixo; sem lugar nos dois (uma área maior
          que o mapa), logo acima do centro — sempre dentro da planta. */
-      const texto = String(area.nome || '').split(' ')[0] + ' · ' + String(area.raio).replace('.', ',') + ' m';
+      const texto = Planta.rotuloDaArea(area);
       const largura = texto.length * 7 + 22;
       const altura = cena.linhas * CELULA;
       let y = cy - r - 16;

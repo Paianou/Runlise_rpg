@@ -16,6 +16,8 @@
      POST /api/cartoes     o que mostrar em cada cartão de "Suas mesas"
                            (só das mesas cuja chave o navegador tem)
      POST /api/backup      baixar o backup (só o Mestre)
+     POST /api/imagens/mestre   o cookie que abre os MAPAS das cenas
+                           (servidor/acesso-imagens.js; só o Mestre)
      POST /api/senha       o Mestre define (ou troca) a senha da mesa
      POST /api/tem-senha   a mesa já tem senha? (só o Mestre pergunta)
      POST /api/mestre      entrar como Mestre noutro computador:
@@ -28,8 +30,9 @@
    As três últimas tiram acesso de quem pode estar com a mesa aberta: a
    mesa (servidor/mesa.js) reconfere as conexões e desconecta quem saiu.
 
-   Tudo é POST com JSON, e nenhuma resposta usa cookie: a "credencial"
-   é a chave que vai no corpo do pedido. Por isso um site de fora não
+   Tudo é POST com JSON, e a "credencial" é a chave que vai no corpo do
+   pedido. O único cookie é o das imagens de mapa (rl_img_…), que o
+   navegador só manda para /img — nunca para a /api. Por isso um site de fora não
    consegue pedir nada em nome de quem está com a mesa aberta (o
    navegador só manda JSON para outro endereço com permissão — e este
    servidor não dá permissão a ninguém).
@@ -131,6 +134,7 @@ function criarApi(armazem, opcoes) {
   };
   const limite = opcoes && opcoes.semLimite ? function () { return function (p, r, seguir) { seguir(); }; } : limitador;
   const contas = opcoes && opcoes.contas;
+  const acessoImagens = opcoes && opcoes.acessoImagens;
   const LIMITE_CAMPANHAS_POR_CONTA = 10;
 
   /* A conta deste pedido, conferida pelo servidor: { contaId, chave } no
@@ -272,6 +276,9 @@ function criarApi(armazem, opcoes) {
         const estado = armazem.ler(m.campanhaId);
         const resumo = armazem.resumo(m.campanhaId);
         const cena = (estado.cenas || []).find(function (c) { return c.id === estado.cenaAtual; }) || (estado.cenas || [])[0];
+        /* O Mestre ganha aqui o cookie dos mapas: o fundo do cartão dele
+           é o mapa da cena atual, e /img só o entrega com o cookie. */
+        if (papel === 'mestre' && acessoImagens) acessoImagens.entregar(pedido, resposta, m.campanhaId, m.chave);
         return {
           campanhaId: m.campanhaId,
           jogadorId: papel === 'jogador' ? m.jogadorId : null,
@@ -288,10 +295,24 @@ function criarApi(armazem, opcoes) {
           party: (estado.herois || []).map(function (h) {
             return { nome: h.nome, dono: papel === 'jogador' && h.dono === m.jogadorId, foto: h.ficha ? retratoSeguro(h.ficha.foto) : null };
           }),
-          fundo: imagemDaCena(cena)
+          /* O MAPA só no cartão do Mestre: o jogador não recebe o
+             endereço da imagem da cena (MESA3D.md, etapa 6) — o mapa
+             dele chega em ladrilhos, só o que a party já explorou. */
+          fundo: papel === 'mestre' ? imagemDaCena(cena) : null
         };
       })
     });
+  });
+
+  /* O cookie dos mapas (servidor/acesso-imagens.js): o navegador do
+     Mestre pede ao entrar na mesa (conexao.js). Só com a chave do
+     Mestre; a resposta não leva nada além do cookie. */
+  api.post('/imagens/mestre', limite(60), express.json({ limit: '2kb' }), function (pedido, resposta) {
+    const corpo = pedido.body || {};
+    if (!acessoImagens || !acessoImagens.entregar(pedido, resposta, corpo.campanhaId, corpo.chave)) {
+      return resposta.status(403).json({ erro: 'Só o Mestre desta campanha faz isso.' });
+    }
+    resposta.json({ ok: true });
   });
 
   /* Baixar o backup: só com a chave do Mestre (o backup leva os

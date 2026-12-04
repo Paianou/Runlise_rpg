@@ -41,7 +41,9 @@ const cart = await ana.js(`JSON.stringify({mestre:document.querySelectorAll('.ca
 const c1 = JSON.parse(cart);
 ok(c1.mestre === 1 && c1.jog === 1, 'Suas mesas: um cartão de Mestre e um de jogador');
 ok(c1.selo === 'Jogando com Lyra' && c1.meu && c1.botao === 'Voltar para a mesa', 'cartão do jogador: "Jogando com Lyra", retrato dela aceso, "Voltar para a mesa"');
-ok(c1.fundo === 2, 'os dois cartões têm o mapa da cena ao fundo');
+/* O mapa ao fundo só no cartão do Mestre (decisão de 2026-12-01, MESA3D.md
+   etapa 6): o jogador não recebe o endereço da imagem da cena. */
+ok(c1.fundo === 1 && await ana.js(`!!document.querySelector('.campanha-salva .fundo-mesa') && !document.querySelector('.mesa-jogador .fundo-mesa')`), 'o cartão do Mestre tem o mapa da cena ao fundo; o do jogador, não');
 ok(/Que bom te ver de volta/.test(c1.sub), 'subtítulo muda para quem volta');
 await ana.foto('e3-mesas');
 

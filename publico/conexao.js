@@ -99,6 +99,15 @@ const Conexao = {
        servidor não lembra mais desta aba. */
     this.socket.on('connect', function () {
       const s = self.sessao;
+      /* O Mestre pega primeiro o cookie dos mapas (/img só entrega o mapa
+         de uma cena com ele — servidor/acesso-imagens.js); só depois
+         entra, e a campanha (com os endereços dos mapas) chega. */
+      if (s.papel === 'mestre') self.cookieDosMapas(s).then(entrar);
+      else entrar();
+    });
+    function entrar() {
+      const s = self.sessao;
+      if (!self.socket.connected) return;
       self.socket.emit('entrar', { campanhaId: s.campanhaId, papel: s.papel, jogadorId: s.jogadorId, chave: s.chave }, function (resposta) {
         if (!resposta || resposta.erro) {
           /* Chave que não abre: não adianta tentar de novo — e a
@@ -118,7 +127,7 @@ const Conexao = {
         self.fila = [];
         esperando.forEach(function (f) { self.mandar(f); });
       });
-    });
+    }
 
     this.socket.on('disconnect', function () {
       self.entrou = false;
@@ -230,6 +239,19 @@ const Conexao = {
     if (document.querySelector('.tela-restrita')) return;
     if (typeof Jogador !== 'undefined' && Jogador.mostrarRestrito) Jogador.mostrarRestrito(texto);
     else if (typeof Layout !== 'undefined' && Layout.mostrarRestrito) Layout.mostrarRestrito(null, texto);
+  },
+
+  /* O cookie dos mapas (POST /api/imagens/mestre, servidor/acesso-imagens.js):
+     o servidor o põe no navegador, e /img passa a entregar ao Mestre o
+     mapa das cenas. Nunca trava a entrada: sem resposta em 4 s (ou com
+     erro), entra assim mesmo — no pior caso, o mapa não aparece até a
+     próxima conexão. */
+  cookieDosMapas: function (s) {
+    const pedido = fetch('/api/imagens/mestre', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ campanhaId: s.campanhaId, chave: s.chave })
+    }).catch(function () { /* entra assim mesmo */ });
+    return Promise.race([pedido, new Promise(function (pronto) { setTimeout(pronto, 4000); })]);
   },
 
   /* A campanha oficial (a última que veio do servidor), de volta para a

@@ -54,7 +54,7 @@
 const Mapa = {
 
   svg: null,
-  ferramenta: 'mover',      /* 'mover' | 'medir' | 'area' | 'marcar' | 'parede' */
+  ferramenta: 'mover',      /* 'mover' | 'medir' | 'area' | 'marcar' | 'parede' | 'nevoa' */
   selecionado: null,        /* id do token selecionado */
   mostrarGrade: true,
   /* A mesa em 3D (mesa3d.js) ligada ou desligada — escolha de quem
@@ -78,6 +78,17 @@ const Mapa = {
      arrasta, a área que ainda não foi gravada {x, y, raio, dono, nome}. */
   raioArea: 6,
   areaPrevia: null,
+  nomeArea: '',             /* o nome que o Mestre dá à área dele (vazio: "Mestre") */
+  previa3D: null,           /* a área sendo marcada NA MESA 3D, antes de Confirmar */
+
+  /* A ferramenta Névoa (a Névoa de Guerra, nevoa.js): revelar ou
+     esconder, o pincel (lado ou diâmetro, em células) e a forma dele.
+     Durante a pincelada, a máscara das células tocadas fica só nesta
+     tela { modo, mascara, ultima } — ao soltar, vira UMA ação. */
+  nevoaModo: 'revelar',
+  nevoaPincel: 1,
+  nevoaForma: 'quadrado',
+  pinturaNevoa: null,
 
   /* Estado da régua: {de:{col,lin}, para:{col,lin}} */
   regua: null,
@@ -158,6 +169,49 @@ const Mapa = {
       cena.colunas + ' × ' + cena.linhas + ' células · '
       + Math.round(cena.colunas * METROS_POR_CELULA) + ' × ' + Math.round(cena.linhas * METROS_POR_CELULA) + ' m · '
       + herois + ' heróis · ' + inimigos + ' inimigos';
+    this.mostrarAvisoDoMapa(cena);
+  },
+
+
+  /* O mapa desta cena dá para os jogadores verem? (MESA3D.md, etapa F)
+     Os jogadores recebem o mapa em ladrilhos, que o servidor prepara
+     decodificando a imagem — e uma imagem grande demais (ou num JPEG
+     que ele não consegue conferir) é recusada. O servidor responde
+     pelo mapa:conferir, uma vez por imagem; recusada, o aviso fica
+     embaixo do nome da cena, com o tamanho que caberia. */
+  mapasConferidos: {},             /* 'img/<resumo>.jpg' → resposta (null = perguntando) */
+  mostrarAvisoDoMapa: function (cena) {
+    const aviso = document.getElementById('avisoMapa');
+    if (!aviso) return;
+    const imagem = cena ? imagemDaCena(cena) : null;
+    const chave = typeof imagem === 'string' && imagem.indexOf('img/') === 0 ? imagem : null;
+    const r = chave ? this.mapasConferidos[chave] : null;
+    const texto = r && r.erro && r.codigo ? this.textoDoAvisoDoMapa(r) : '';
+    if (aviso.textContent !== texto) aviso.textContent = texto;
+    aviso.hidden = !texto;
+    if (!chave || r !== undefined) return;
+    if (typeof Conexao === 'undefined' || !Conexao.socket || !Conexao.socket.connected) return;
+    const self = this;
+    this.mapasConferidos[chave] = null;
+    Conexao.socket.timeout(10000).emit('mapa:conferir', { cenaId: cena.id }, function (erroDeTempo, resposta) {
+      /* Sem resposta, ou um erro passageiro: pergunta de novo no próximo desenho. */
+      if (erroDeTempo || !resposta || typeof resposta !== 'object' || (resposta.erro && !resposta.codigo)) { delete self.mapasConferidos[chave]; return; }
+      self.mapasConferidos[chave] = resposta;
+      const atual = self.cena();
+      if (atual && imagemDaCena(atual) === chave) self.mostrarAvisoDoMapa(atual);
+    });
+  },
+
+  textoDoAvisoDoMapa: function (r) {
+    if (r.codigo === 'mapaIlegivel') {
+      return 'Os jogadores não vão ver o mapa desta cena: o servidor não conseguiu conferir o arquivo da imagem (JPEG danificado ou num formato que ele não prepara). Troque a imagem.';
+    }
+    const mp = function (n) { return (n / 1e6).toFixed(1).replace('.', ','); };
+    let texto = 'Os jogadores não vão ver o mapa desta cena: a imagem é grande demais para o servidor preparar com a névoa';
+    if (r.largura && r.altura) texto += ' (' + r.largura + ' × ' + r.altura + ' px, ' + mp(r.largura * r.altura) + ' MP' + (r.subamostragem ? ', ' + r.subamostragem : '') + ')';
+    else texto += ' (o arquivo passa do tamanho máximo)';
+    texto += '. Reduza a resolução' + (r.sugestao && r.sugestao.largura ? ' para no máximo ' + r.sugestao.largura + ' × ' + r.sugestao.altura + ' px' : '') + ' ou troque a imagem.';
+    return texto;
   },
 
 
@@ -171,7 +225,8 @@ const Mapa = {
       { id: 'medir',  ico: 'regua',  texto: 'Medir' },
       { id: 'area',   ico: 'magia',  texto: 'Área' },
       { id: 'marcar', ico: 'alerta', texto: 'Marcar' },
-      { id: 'parede', ico: 'parede', texto: 'Parede' }
+      { id: 'parede', ico: 'parede', texto: 'Parede' },
+      { id: 'nevoa',  ico: 'secreto', texto: 'Névoa' }
     ].forEach(function (ferramenta) {
       const botao = criar('button.filtro' + (self.ferramenta === ferramenta.id ? '.ativo' : ''));
       botao.type = 'button';
@@ -266,6 +321,13 @@ const Mapa = {
       svg.appendChild(grade);
     }
 
+    /* A Névoa de Guerra, na visão do Mestre: TRANSLÚCIDA (ele vê o mapa
+       inteiro e sabe o que os jogadores não veem). Por baixo de paredes,
+       marcadores, áreas e tokens, e sem pegar clique: arrastar, medir e
+       marcar continuam iguais com a névoa ligada. */
+    const nevoa = this.camadaDeNevoa();
+    if (nevoa) svg.appendChild(nevoa);
+
     /* paredes */
     cena.paredes.forEach(function (p) {
       svg.appendChild(no('rect', {
@@ -326,33 +388,124 @@ const Mapa = {
          criaria um campo solto e o SVG continuaria na tela. O atributo
          vale, porque o [hidden] do style.css o esconde. */
       svg.setAttribute('hidden', '');
-      Mesa3D.mostrar(quadro, cena, {
-        grade: this.mostrarGrade,
-        figuras: this.figurasDaCena(cena),
-        podeMover: true,
-        selecionada: this.selecionado,
-        aoSelecionar: function (id) { Mapa.selecionado = id; Mapa.render(); },
-        aoMover: function (id, col, lin) {
-          Acoes.executar('moverToken', { cenaId: cena.id, id: id, col: col, lin: lin });
-          Mapa.selecionado = id;
-          Mapa.render();
-        },
-        aoGirar: function (id, passo) {
-          Acoes.executar('virarFigura', { cenaId: cena.id, id: id, passo: passo });
-          Mapa.render();
-        },
-        aoPerder: function () { Mapa.em3D = false; Mapa.render(); }
-      });
+      this.mostrarMesa3D(quadro, cena);
     } else if (window.Mesa3D) {
       Mesa3D.esconder();
     }
 
     quadro.classList.toggle('medindo', this.ferramenta === 'medir' || this.ferramenta === 'area');
     quadro.classList.toggle('marcando', this.ferramenta === 'marcar');
-    quadro.classList.toggle('pintando', this.ferramenta === 'parede');
+    quadro.classList.toggle('pintando', this.ferramenta === 'parede' || this.ferramenta === 'nevoa');
 
     this.ligarMapa();
     this.renderLegenda();
+  },
+
+
+  /* A mesa 3D do Mestre. Separada do renderMapa para a PRÉVIA da área
+     (etapa C) se redesenhar a cada movimento do mouse sem refazer o SVG
+     inteiro: só a camada das áreas muda (mesa3d.js, montarAreas). */
+  mostrarMesa3D: function (quadro, cena) {
+    const marcandoArea = this.ferramenta === 'area';
+    Mesa3D.mostrar(quadro, cena, {
+      grade: this.mostrarGrade,
+      /* As áreas, como o 2D do Mestre (camadaDeAreas): a "minha" é a do
+         Mestre; a prévia (se houver) toma o lugar dela. O dono em si não
+         vai para o desenho. */
+      areas: this.areasDoDesenho3D(cena),
+      figuras: this.figurasDaCena(cena),
+      podeMover: true,
+      selecionada: this.selecionado,
+      aoSelecionar: function (id) { Mapa.selecionado = id; Mapa.render(); },
+      aoMover: function (id, col, lin) {
+        Acoes.executar('moverToken', { cenaId: cena.id, id: id, col: col, lin: lin });
+        Mapa.selecionado = id;
+        Mapa.render();
+      },
+      aoGirar: function (id, passo) {
+        Acoes.executar('virarFigura', { cenaId: cena.id, id: id, passo: passo });
+        Mapa.render();
+      },
+      aoPerder: function () { Mapa.em3D = false; Mapa.previa3D = null; Mapa.render(); },
+      /* Com a ferramenta Área, o botão esquerdo aponta na mesa: o
+         centro (clicar numa figura vale o centro dela), e arrastar dá o
+         raio. Soltar deixa a PRÉVIA; Confirmar grava (a mesma ação
+         marcarArea do 2D), Cancelar ou Esc desiste. */
+      apontar: marcandoArea ? this.apontarArea3D() : null
+    });
+  },
+
+  areasDoDesenho3D: function (cena) {
+    const previa = this.previa3D;
+    const lista = (cena.areas || []).filter(function (a) { return !(previa && a.dono === 'mestre'); }).map(function (a) {
+      return { id: a.id, x: a.x, y: a.y, raio: a.raio, nome: a.nome, minha: a.dono === 'mestre' };
+    });
+    if (previa) lista.push({ id: 'previa', x: previa.x, y: previa.y, raio: previa.raio, nome: previa.nome, minha: true });
+    return lista;
+  },
+
+  /* O nome da área do Mestre, do campo (vazio: "Mestre" — a regra da
+     ação marcarArea faz a mesma conta no servidor). */
+  nomeDaArea: function () {
+    return String(this.nomeArea || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30) || 'Mestre';
+  },
+
+  apontarArea3D: function () {
+    const self = this;
+    const meia = function (v, maximo) { return Math.min(Math.max(Math.round(v * 2) / 2, 0), maximo); };
+    return {
+      aoComecar: function (p) {
+        const cena = self.cena();
+        self.raioArea = self.lerRaioArea();
+        self.previa3D = { x: meia(p.x, cena.colunas), y: meia(p.z, cena.linhas), raio: self.raioArea, nome: self.nomeDaArea() };
+        self.mostrarMesa3D(document.getElementById('quadro'), cena);
+      },
+      /* A distância do centro até o ponteiro vira o raio, de 1,5 em
+         1,5 m — perto do centro (menos de uma casa), vale o raio do
+         campo: foi um clique, não um arrasto. A mesma conta do 2D. */
+      aoMover: function (p) {
+        const previa = self.previa3D;
+        if (!previa) return;
+        const metros = Math.hypot(p.x - previa.x, p.z - previa.y) * METROS_POR_CELULA;
+        if (metros < METROS_POR_CELULA) return;
+        const raio = Math.min(RAIO_AREA[1], Math.max(RAIO_AREA[0], Math.round(metros / 1.5) * 1.5));
+        if (raio === previa.raio) return;
+        previa.raio = raio;
+        self.raioArea = raio;
+        const entrada = document.getElementById('raioArea');
+        if (entrada) entrada.value = String(raio);
+        self.mostrarMesa3D(document.getElementById('quadro'), self.cena());
+      },
+      aoSoltar: function () { self.renderToken(); }
+    };
+  },
+
+  confirmarArea3D: function () {
+    const previa = this.previa3D;
+    if (!previa) return;
+    this.previa3D = null;
+    const r = Acoes.executar('marcarArea', { cenaId: this.cena().id, x: previa.x, y: previa.y, raio: previa.raio, nome: previa.nome });
+    if (r.erro) Layout.recado(r.erro, true);
+    else Layout.recado('Área marcada: ' + previa.nome + '.');
+    this.render();
+  },
+
+  cancelarArea3D: function () {
+    if (!this.previa3D) return;
+    this.previa3D = null;
+    if (window.Mesa3D && Mesa3D.terminarApontar) Mesa3D.terminarApontar();
+    this.render();
+  },
+
+  /* Editar a área do Mestre que já está no mapa: ela vira a prévia (o
+     mesmo centro, raio e nome), para mexer e Confirmar de novo. */
+  editarArea3D: function () {
+    const minha = (this.cena().areas || []).find(function (a) { return a.dono === 'mestre'; });
+    if (!minha) return;
+    this.raioArea = minha.raio;
+    this.nomeArea = minha.nome === 'Mestre' ? '' : minha.nome;
+    this.previa3D = { x: minha.x, y: minha.y, raio: minha.raio, nome: minha.nome };
+    this.render();
   },
 
 
@@ -538,6 +691,7 @@ const Mapa = {
 
   renderToken: function () {
     if (this.ferramenta === 'area') { this.renderPainelArea(); return; }
+    if (this.ferramenta === 'nevoa') { this.renderPainelNevoa(); return; }
     const bloco = document.getElementById('blocoToken');
     bloco.textContent = '';
 
@@ -731,7 +885,7 @@ const Mapa = {
         self.raioArea = self.lerRaioArea();
         self.areaPrevia = {
           x: Math.round(p.x / CELULA * 2) / 2, y: Math.round(p.y / CELULA * 2) / 2,
-          raio: self.raioArea, dono: 'mestre', nome: 'Mestre'
+          raio: self.raioArea, dono: 'mestre', nome: self.nomeDaArea()
         };
         try { svg.setPointerCapture(evento.pointerId); } catch (erro) { /* segue sem captura */ }
         self.redesenharAreas();
@@ -758,6 +912,19 @@ const Mapa = {
         self.pintura = { celulas: celulas, valor: !celulas.has(chave), ultima: null };
         try { svg.setPointerCapture(evento.pointerId); } catch (erro) { /* segue sem captura */ }
         self.pintar(celula);
+        return;
+      }
+
+      /* Ferramenta névoa: o gesto inteiro revela (ou esconde, conforme o
+         painel) cada célula por onde o pincel passa. Com a névoa
+         desligada, o painel oferece ligar — o clique não faz nada. */
+      if (self.ferramenta === 'nevoa') {
+        evento.preventDefault();
+        const cena = self.cena();
+        if (typeof Nevoa === 'undefined' || !Nevoa.ativa(cena)) return;
+        self.pinturaNevoa = { modo: self.nevoaModo, mascara: Nevoa.criar(cena.colunas, cena.linhas, false), ultima: null };
+        try { svg.setPointerCapture(evento.pointerId); } catch (erro) { /* segue sem captura */ }
+        self.pincelarNevoa(self.celulaDoPonto(self.pontoNoMapa(evento)));
         return;
       }
 
@@ -826,6 +993,12 @@ const Mapa = {
          botão está apertado, o mouse foi solto FORA do mapa (e o
          pointerup não chegou aqui): a pincelada acabou. Sem isto,
          passar o mouse por cima depois continuaria pintando sozinho. */
+      if (self.pinturaNevoa) {
+        if (evento.buttons === 0) { soltar(evento); return; }
+        self.pincelarNevoa(self.celulaDoPonto(self.pontoNoMapa(evento)));
+        return;
+      }
+
       if (self.pintura) {
         if (evento.buttons === 0) { soltar(evento); return; }
         self.pintar(self.celulaDoPonto(self.pontoNoMapa(evento)));
@@ -860,6 +1033,20 @@ const Mapa = {
          memória desta tela, para o desenho acompanhar o mouse — com
          servidor, os outros veem a pincelada pronta, e não dezenas de
          pedidos por segundo. Se a ação recusar, volta ao gravado. */
+      /* A pincelada de névoa: a máscara inteira numa ação só
+         (pintarNevoa). O servidor confere de novo e manda a visão nova
+         a cada jogador — eles veem a pincelada pronta, ao soltar. */
+      if (self.pinturaNevoa) {
+        const p = self.pinturaNevoa;
+        self.pinturaNevoa = null;
+        if (Nevoa.quantas(p.mascara)) {
+          const r = Acoes.executar('pintarNevoa', { cenaId: self.cena().id, modo: p.modo, celulas: Nevoa.paraTexto(p.mascara) });
+          if (r.erro) Layout.recado(r.erro, true);
+        }
+        self.render();
+        return;
+      }
+
       if (self.pintura) {
         self.pintura = null;
         const cena = self.cena();
@@ -895,9 +1082,163 @@ const Mapa = {
     svg.addEventListener('pointercancel', soltar);
     /* O navegador soltou a captura sozinho (a janela perdeu o foco): a
        área em curso termina como se o botão tivesse sido solto. */
-    svg.addEventListener('lostpointercapture', function (evento) { if (self.areaPrevia) soltar(evento); });
+    svg.addEventListener('lostpointercapture', function (evento) { if (self.areaPrevia || self.pinturaNevoa) soltar(evento); });
   },
 
+
+  /* ---------- A Névoa de Guerra (a ferramenta do Mestre) ---------- */
+
+  /* A camada da névoa nesta tela: o desenho do planta.js (o mesmo
+     path que o jogador vê, célula por célula), só que translúcido. Com
+     uma pincelada em curso, desenha o resultado dela (a prévia). Sem
+     névoa ligada, nada. */
+  camadaDeNevoa: function () {
+    const cena = this.cena();
+    if (typeof Nevoa === 'undefined' || !Nevoa.ativa(cena)) return null;
+    let explorada = Nevoa.exploracao(cena);
+    if (this.pinturaNevoa) explorada = Nevoa.aplicar(explorada, this.pinturaNevoa.modo, this.pinturaNevoa.mascara);
+    const camada = Planta.desenharNevoa({ colunas: cena.colunas, linhas: cena.linhas, nevoa: { exploradas: Nevoa.paraTexto(explorada) } });
+    camada.setAttribute('class', 'nevoa-planta nevoa-mestre');
+    /* Cinza-azulado translúcido, e não o preto do jogador: num chão
+       escuro (cena sem imagem) o preto translúcido sumiria no fundo, e o
+       Mestre não saberia o que está revelado. Este clareia o chão escuro
+       e escurece a imagem — dá para ver nos dois casos. */
+    const caminho = camada.querySelector('path');
+    caminho.setAttribute('fill', '#3a4458');
+    caminho.setAttribute('fill-opacity', '0.55');
+    return camada;
+  },
+
+  /* Durante a pincelada só a camada da névoa se refaz — o <svg> fica,
+     e com ele a captura do ponteiro (como na Área). */
+  redesenharNevoa: function () {
+    const velha = this.svg && this.svg.querySelector('.nevoa-mestre');
+    const nova = this.camadaDeNevoa();
+    if (velha && nova) velha.replaceWith(nova);
+  },
+
+  /* O pincel passa por uma célula. Do último ponto até este, cada
+     célula do caminho entra (um arrasto rápido pula células entre um
+     pointermove e outro — sem isto, a pincelada sairia pontilhada). */
+  pincelarNevoa: function (celula) {
+    const p = this.pinturaNevoa;
+    const cena = this.cena();
+    const chave = celula.col + ',' + celula.lin;
+    if (chave === p.ultima) return;
+    const de = p.ultima ? { col: Number(p.ultima.split(',')[0]), lin: Number(p.ultima.split(',')[1]) } : celula;
+    p.ultima = chave;
+    const passos = Math.max(Math.abs(celula.col - de.col), Math.abs(celula.lin - de.lin), 1);
+    for (let i = 1; i <= passos; i++) {
+      const col = Math.round(de.col + (celula.col - de.col) * i / passos);
+      const lin = Math.round(de.lin + (celula.lin - de.lin) * i / passos);
+      p.mascara = Nevoa.unir(p.mascara, Nevoa.forma(cena.colunas, cena.linhas, { forma: this.nevoaForma, col: col, lin: lin, tamanho: this.nevoaPincel }));
+    }
+    this.redesenharNevoa();
+  },
+
+  /* O tamanho do pincel, conferido: inteiro, dentro dos limites. */
+  lerPincelNevoa: function () {
+    const entrada = document.getElementById('pincelNevoa');
+    const n = entrada ? Math.round(Number(entrada.value)) : this.nevoaPincel;
+    if (!Number.isFinite(n)) return this.nevoaPincel;
+    return Math.min(Nevoa.TAMANHO_PINCEL[1], Math.max(Nevoa.TAMANHO_PINCEL[0], n));
+  },
+
+  /* O painel da ferramenta Névoa, no lugar do painel do token. */
+  renderPainelNevoa: function () {
+    const self = this;
+    const cena = this.cena();
+    const bloco = document.getElementById('blocoToken');
+    bloco.textContent = '';
+    bloco.appendChild(criarComIcone('h2', 'secreto', 'Névoa de Guerra', 16));
+
+    if (typeof Nevoa === 'undefined') {
+      bloco.appendChild(criar('p.dica', 'A névoa não carregou. Recarregue a página.'));
+      return;
+    }
+    if (!Nevoa.ativa(cena)) {
+      bloco.appendChild(criar('p.dica.estado-nevoa', 'A névoa está desligada nesta cena: os jogadores veem o mapa inteiro.'));
+      bloco.appendChild(criar('p.dica', cena.nevoa ? 'Ligar de novo volta ao que estava explorado.' : 'Ligar pela primeira vez começa com a cena toda escondida.'));
+      bloco.appendChild(criar('div.linha-botoes', [criarBotao('mini-botao', 'ligar-nevoa', 'secreto', 'Ligar a névoa')]));
+      return;
+    }
+
+    const total = cena.colunas * cena.linhas;
+    const exploradas = Nevoa.quantas(Nevoa.exploracao(cena));
+    bloco.appendChild(criar('p.dica.estado-nevoa', exploradas + ' de ' + total + ' células reveladas aos jogadores.'));
+
+    function escolha(acao, valor, texto, ativo) {
+      const b = criar('button.filtro' + (ativo ? '.ativo' : ''), texto);
+      b.type = 'button';
+      b.dataset.acao = acao;
+      b.dataset.valor = valor;
+      b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+      b.style.cssText = 'padding:7px 12px';
+      return b;
+    }
+    bloco.appendChild(criar('div.linha-botoes', [
+      escolha('modo-nevoa', 'revelar', 'Revelar', self.nevoaModo === 'revelar'),
+      escolha('modo-nevoa', 'esconder', 'Esconder', self.nevoaModo === 'esconder')
+    ]));
+
+    const campo = criar('div.campo-form');
+    const rotulo = criar('label', 'Pincel (células)');
+    rotulo.htmlFor = 'pincelNevoa';
+    const entrada = document.createElement('input');
+    entrada.type = 'number';
+    entrada.id = 'pincelNevoa';
+    entrada.min = String(Nevoa.TAMANHO_PINCEL[0]);
+    entrada.max = String(Nevoa.TAMANHO_PINCEL[1]);
+    entrada.step = '1';
+    entrada.value = String(this.nevoaPincel);
+    campo.appendChild(rotulo);
+    campo.appendChild(entrada);
+    bloco.appendChild(campo);
+    bloco.appendChild(criar('div.linha-botoes', [
+      escolha('forma-nevoa', 'quadrado', 'Quadrado', self.nevoaForma === 'quadrado'),
+      escolha('forma-nevoa', 'redondo', 'Redondo', self.nevoaForma === 'redondo')
+    ]));
+
+    bloco.appendChild(criar('p.dica', (this.em3D ? 'A névoa se pinta no 2D. ' : '')
+      + 'Clique ou arraste no mapa para ' + (this.nevoaModo === 'revelar' ? 'revelar' : 'esconder')
+      + '. Os jogadores veem quando você solta. A parte acinzentada aqui é o que eles não veem.'));
+    bloco.appendChild(criar('div.linha-botoes', [
+      criarBotao('mini-botao', 'revelar-tudo', 'olho', 'Revelar tudo'),
+      criarBotao('mini-botao.perigo-leve', 'esconder-tudo', 'secreto', 'Esconder tudo'),
+      criarBotao('mini-botao', 'desligar-nevoa', 'remover', 'Desligar a névoa')
+    ]));
+  },
+
+  /* Revelar tudo / esconder tudo, com "Desfazer": a exploração de antes
+     volta pela mesma pincelada de sempre (o que estava escondido é
+     escondido de novo; o que estava revelado, revelado). */
+  encherNevoa: function (revelar) {
+    const cena = this.cena();
+    if (typeof Nevoa === 'undefined' || !Nevoa.ativa(cena)) return;
+    const antes = Nevoa.exploracao(cena);
+    const r = Acoes.executar(revelar ? 'revelarTudo' : 'esconderTudo', { cenaId: cena.id });
+    if (r.erro) { Layout.recado(r.erro, true); return; }
+    this.render();
+    /* O que mudou: ao revelar tudo, as que estavam escondidas; ao
+       esconder tudo, as que estavam reveladas. */
+    const mudou = Nevoa.criar(cena.colunas, cena.linhas, false);
+    for (let i = 0; i < mudou.celulas.length; i++) mudou.celulas[i] = revelar ? (antes.celulas[i] ? 0 : 1) : antes.celulas[i];
+    const id = cena.id;
+    const texto = revelar ? 'Cena toda revelada.' : 'Cena toda escondida.';
+    if (!Nevoa.quantas(mudou)) { Layout.recado(texto); return; }
+    Layout.recadoDesfazer(texto, function () {
+      const d = Acoes.executar('pintarNevoa', { cenaId: id, modo: revelar ? 'esconder' : 'revelar', celulas: Nevoa.paraTexto(mudou) });
+      if (d.erro) Layout.recado(d.erro, true);
+      Mapa.render();
+    });
+  },
+
+  ligarNevoa: function (ligar) {
+    const r = Acoes.executar('ligarNevoa', { cenaId: this.cena().id, ativa: ligar });
+    if (r.erro) { Layout.recado(r.erro, true); return; }
+    this.render();
+    Layout.recado(ligar ? 'Névoa ligada: os jogadores só veem o que estiver revelado.' : 'Névoa desligada: os jogadores veem o mapa inteiro. A exploração fica guardada.');
+  },
 
   /* A camada das áreas, com a prévia do Mestre no lugar da gravada. */
   camadaDeAreas: function () {
@@ -939,7 +1280,41 @@ const Mapa = {
     campo.appendChild(rotulo);
     campo.appendChild(entrada);
     bloco.appendChild(campo);
-    bloco.appendChild(criar('p.dica', 'Clique no mapa para pôr o centro — ou clique e arraste para escolher o raio. Bola de Fogo: 6 m.'));
+
+    /* O nome (opcional): a etiqueta da área do Mestre. Vazio, "Mestre". */
+    const campoNome = criar('div.campo-form');
+    const rotuloNome = criar('label', 'Nome (opcional)');
+    rotuloNome.htmlFor = 'nomeArea';
+    const entradaNome = document.createElement('input');
+    entradaNome.type = 'text';
+    entradaNome.id = 'nomeArea';
+    entradaNome.maxLength = 30;
+    entradaNome.placeholder = 'Mestre';
+    entradaNome.autocomplete = 'off';
+    entradaNome.value = this.nomeArea;
+    campoNome.appendChild(rotuloNome);
+    campoNome.appendChild(entradaNome);
+    bloco.appendChild(campoNome);
+
+    const em3D = this.em3D && window.Mesa3D && Mesa3D.disponivel();
+    if (!em3D) {
+      bloco.appendChild(criar('p.dica', 'Clique no mapa para pôr o centro — ou clique e arraste para escolher o raio. Bola de Fogo: 6 m.'));
+    } else if (this.previa3D) {
+      /* A prévia na mesa 3D: confirmar grava; cancelar (ou Esc) desiste. */
+      const p = this.previa3D;
+      const prev = criar('p.dica.previa-area', 'Prévia: ' + Planta.rotuloDaArea(p) + ', centro em (' + String(p.x).replace('.', ',') + '; ' + String(p.y).replace('.', ',') + ').');
+      prev.setAttribute('role', 'status');
+      bloco.appendChild(prev);
+      bloco.appendChild(criar('div.linha-botoes', [
+        criarBotao('mini-botao.ligado', 'confirmar-area', 'magia', 'Confirmar'),
+        criarBotao('mini-botao', 'cancelar-area', 'remover', 'Cancelar')
+      ]));
+    } else {
+      bloco.appendChild(criar('p.dica', 'Na mesa 3D: clique para pôr o centro (numa figura, o centro dela) — ou clique e arraste para o raio. Depois, Confirmar ou Cancelar (Esc). A roda e o botão direito movem a câmera.'));
+      if ((cena.areas || []).some(function (a) { return a.dono === 'mestre'; })) {
+        bloco.appendChild(criar('div.linha-botoes', [criarBotao('mini-botao', 'editar-area', 'magia', 'Editar a minha')]));
+      }
+    }
 
     const areas = cena.areas || [];
     if (!areas.length) return;
@@ -971,7 +1346,7 @@ const Mapa = {
   },
 
   marcarArea: function (previa) {
-    const r = Acoes.executar('marcarArea', { cenaId: this.cena().id, x: previa.x, y: previa.y, raio: previa.raio });
+    const r = Acoes.executar('marcarArea', { cenaId: this.cena().id, x: previa.x, y: previa.y, raio: previa.raio, nome: previa.nome });
     if (r.erro) Layout.recado(r.erro, true);
     this.render();
   },
@@ -1038,6 +1413,7 @@ const Mapa = {
     if (r.erro) return;
     this.selecionado = null;
     this.regua = null;
+    this.previa3D = null;   /* a prévia era da outra cena */
     this.render();
     Layout.recado('Cena: ' + r.nome + '.');
   },
@@ -1383,8 +1759,13 @@ function ligarPainel() {
       case 'ferramenta':
         Mapa.ferramenta = alvo.dataset.valor;
         if (Mapa.ferramenta !== 'medir') Mapa.regua = null;
+        if (Mapa.ferramenta !== 'area') Mapa.previa3D = null;   /* saiu da Área: a prévia some */
         Mapa.render();
         break;
+
+      case 'confirmar-area': Mapa.confirmarArea3D(); break;
+      case 'cancelar-area':  Mapa.cancelarArea3D(); break;
+      case 'editar-area':    Mapa.editarArea3D(); break;
 
       case 'cena':           Mapa.trocarCena(alvo.dataset.id); break;
       case 'nova-cena':      Mapa.abrirJanela('nova'); break;
@@ -1399,6 +1780,12 @@ function ligarPainel() {
       case 'tirar-marcador': Mapa.tirarMarcador(alvo.dataset.id); break;
       case 'tirar-area':     Mapa.tirarArea(alvo.dataset.id); break;
       case 'limpar-areas':   Mapa.limparAreas(); break;
+      case 'ligar-nevoa':    Mapa.ligarNevoa(true); break;
+      case 'desligar-nevoa': Mapa.ligarNevoa(false); break;
+      case 'revelar-tudo':   Mapa.encherNevoa(true); break;
+      case 'esconder-tudo':  Mapa.encherNevoa(false); break;
+      case 'modo-nevoa':     Mapa.nevoaModo = alvo.dataset.valor === 'esconder' ? 'esconder' : 'revelar'; Mapa.renderToken(); break;
+      case 'forma-nevoa':    Mapa.nevoaForma = alvo.dataset.valor === 'redondo' ? 'redondo' : 'quadrado'; Mapa.renderToken(); break;
 
       case 'grade':
         Mapa.mostrarGrade = !Mapa.mostrarGrade;
@@ -1407,6 +1794,7 @@ function ligarPainel() {
 
       case 'ver-3d':
         Mapa.em3D = !Mapa.em3D;
+        Mapa.previa3D = null;   /* a prévia é da mesa 3D: trocar de vista desiste dela */
         try { localStorage.setItem('plainus:mapa-3d', Mapa.em3D ? '1' : '0'); } catch (erro) { /* fica só nesta aba */ }
         Mapa.render();
         break;
@@ -1423,6 +1811,23 @@ function ligarPainel() {
      (outra pessoa marcou uma área) não perde o número. */
   document.getElementById('blocoToken').addEventListener('input', function (evento) {
     if (evento.target.id === 'raioArea') Mapa.raioArea = Mapa.lerRaioArea();
+    if (evento.target.id === 'nomeArea') Mapa.nomeArea = evento.target.value;
+    if (evento.target.id === 'pincelNevoa') Mapa.nevoaPincel = Mapa.lerPincelNevoa();
+    /* Com uma prévia na mesa 3D, raio e nome mudam a prévia na hora. */
+    if (Mapa.previa3D && (evento.target.id === 'raioArea' || evento.target.id === 'nomeArea')) {
+      Mapa.previa3D.raio = Mapa.raioArea;
+      Mapa.previa3D.nome = Mapa.nomeDaArea();
+      const prev = document.querySelector('.previa-area');
+      if (prev) prev.textContent = 'Prévia: ' + Planta.rotuloDaArea(Mapa.previa3D) + ', centro em (' + String(Mapa.previa3D.x).replace('.', ',') + '; ' + String(Mapa.previa3D.y).replace('.', ',') + ').';
+      Mapa.mostrarMesa3D(document.getElementById('quadro'), Mapa.cena());
+    }
+  });
+  /* Enter no nome confirma a prévia; Esc (em qualquer lugar) desiste. */
+  document.getElementById('blocoToken').addEventListener('keydown', function (evento) {
+    if (evento.key === 'Enter' && evento.target.id === 'nomeArea' && Mapa.previa3D) { evento.preventDefault(); Mapa.confirmarArea3D(); }
+  });
+  document.addEventListener('keydown', function (evento) {
+    if (evento.key === 'Escape' && Mapa.previa3D && !Mapa.janela) { evento.preventDefault(); Mapa.cancelarArea3D(); }
   });
   document.getElementById('blocoToken').addEventListener('change', function (evento) {
     if (evento.target.dataset.campo) Mapa.definirFigura(evento.target.dataset.campo, evento.target.value);
@@ -1484,10 +1889,10 @@ Layout.iniciar(function () {
   /* O mesa3d.js é um módulo: chega depois desta tela desenhar. Quando
      chegar, a barra de ferramentas ganha o botão "Ver em 3D". */
   document.addEventListener('runlise:mesa3d', function () {
-    if (typeof Estado !== 'undefined' && Estado && Estado.cenas && Estado.cenas.length && !Mapa.arrasto && !Mapa.pintura) Mapa.render();
+    if (typeof Estado !== 'undefined' && Estado && Estado.cenas && Estado.cenas.length && !Mapa.arrasto && !Mapa.pintura && !Mapa.pinturaNevoa) Mapa.render();
   });
 
-  Layout.redesenhar = function () { if (!Mapa.arrasto && !Mapa.pintura && !Mapa.areaPrevia && !Mapa.janela) Mapa.render(); };
+  Layout.redesenhar = function () { if (!Mapa.arrasto && !Mapa.pintura && !Mapa.pinturaNevoa && !Mapa.areaPrevia && !Mapa.janela) Mapa.render(); };
   ligarPainel();
 
   /* Pedido da busca (ver Layout.aoPedir). O some() confere se a cena

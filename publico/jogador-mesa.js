@@ -83,8 +83,17 @@ const MesaJogador = {
     const andar = !!meuToken && (!lutando || minhaVez);
 
     const mapa = criar('div.mapa.mapa-jogador');
-    /* O seu token aparece destacado: "você está aqui". */
-    const planta = Planta.desenhar(cena, { destacar: meu ? meu.nome : null, andar: andar });
+    /* O seu token aparece destacado: "você está aqui". A Névoa de
+       Guerra vai por cima do que a party ainda não explorou (planta.js,
+       desenharNevoa) — o que está lá dentro o servidor já não mandou. */
+    /* O mapa em ladrilhos (ladrilhos.js, MESA3D.md etapa 6.4): a cena
+       chega sem o endereço da imagem e com "mapa" (uma marca); o mapa
+       vem pelo socket, só o que a party explorou. Sem plano B: se não
+       chegar, fica escuro e a tela avisa — nunca se pede a imagem. */
+    const fonte = typeof window.Ladrilhos !== 'undefined' ? Ladrilhos.daCena(cena) : null;
+    this.fonteDoMapa = fonte;
+    this.ouvirLadrilhos();
+    const planta = Planta.desenhar(cena, { destacar: meu ? meu.nome : null, andar: andar, nevoa: 'jogador', mapa: fonte ? fonte.canvas : null });
     mapa.appendChild(planta);
 
     /* Ver em 3D: o botão só existe quando o mesa3d.js chegou (é um módulo,
@@ -106,6 +115,12 @@ const MesaJogador = {
       mapa.appendChild(criar('div.mapa-faixa', [criar('span.mapa-selo', cena.visibilidade)]));
     }
     cartao.appendChild(mapa);
+    if (fonte) {
+      const aviso = criar('p.dica.estado-do-mapa', '');
+      aviso.setAttribute('role', 'status');
+      cartao.appendChild(aviso);
+      this.mostrarEstadoDoMapa();
+    }
 
     let legenda = 'Quem move os tokens é o Mestre.';
     if (andar && em3D) legenda = 'Arraste a sua figura para andar; botão direito nela gira. Arraste o fundo para girar a mesa, a roda aproxima.';
@@ -120,6 +135,32 @@ const MesaJogador = {
     if (andar) this.ligarAndar(planta, cena, meuToken);
     if (this.modoArea) this.ligarArea(planta, cena, mapa);
     return cartao;
+  },
+
+
+  /* Uma vez só: quando chegam ladrilhos, o 3D sobe a textura de novo (o
+     2D já mostra o próprio canvas) e o aviso de estado se atualiza —
+     sem redesenhar a aba inteira. */
+  ouvirLadrilhos: function () {
+    if (this.ouvindoLadrilhos || typeof window.Ladrilhos === 'undefined') return;
+    this.ouvindoLadrilhos = true;
+    const self = this;
+    Ladrilhos.ouvir(function () {
+      if (typeof window.Mesa3D !== 'undefined' && Mesa3D.mapaMudou) Mesa3D.mapaMudou();
+      self.mostrarEstadoDoMapa();
+    });
+  },
+
+  mostrarEstadoDoMapa: function () {
+    const aviso = document.querySelector('.estado-do-mapa');
+    if (!aviso) return;
+    const a = typeof window.Ladrilhos !== 'undefined' ? Ladrilhos.atual : null;
+    const estado = a ? a.estado : 'pronto';
+    const texto = estado === 'erro' ? 'O mapa não chegou agora — tentando de novo.'
+      : estado === 'incompativel' ? 'O mapa desta cena não pode ser mostrado. Avise o Mestre.'
+      : estado === 'carregando' ? 'Carregando o mapa…' : '';
+    if (aviso.textContent !== texto) aviso.textContent = texto;
+    aviso.hidden = !texto;
   },
 
 
@@ -144,6 +185,17 @@ const MesaJogador = {
     });
     Mesa3D.mostrar(mapa, cena, {
       grade: true,
+      /* A câmera começa de cima, como o mapa 2D (ao abrir e em cena
+         nova); depois o jogador gira e inclina à vontade. */
+      inicio: 'deCima',
+      /* A Névoa de Guerra na mesa 3D: os mesmos dados do 2D
+         (cena.nevoa da visão), desenhados pelo mesa3d.js. */
+      nevoa: true,
+      /* O mapa em ladrilhos: o MESMO canvas do 2D vira a textura. */
+      mapa: this.fonteDoMapa,
+      /* As áreas da VISÃO, como o 2D as desenha: o servidor já tirou as
+         do Mestre com o centro na névoa; "minha" já vem marcada. */
+      areas: cena.areas || [],
       figuras: figuras,
       podeMover: andar,
       podeArrastar: function (id) { return !!meuToken && id === meuToken.id; },

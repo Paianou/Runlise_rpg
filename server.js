@@ -61,6 +61,8 @@ const { criarContas } = require('./servidor/contas.js');
 const { criarApi } = require('./servidor/api.js');
 const { ligarMesa } = require('./servidor/mesa.js');
 const { criarCopias } = require('./servidor/copias.js');
+const { criarAcessoImagens } = require('./servidor/acesso-imagens.js');
+const { criarLadrilhos } = require('./servidor/ladrilhos.js');
 
 const RAIZ = __dirname;
 /* O que o navegador baixa: as páginas, os scripts, o estilo. */
@@ -78,6 +80,18 @@ const rotasDeTeste = process.env.PLAINUS_ROTAS_DE_TESTE === '1' && HOST === '127
 /* ---------- As campanhas (servidor/armazem.js) ---------- */
 const armazem = criarArmazem(PASTA_DADOS, function (texto) { console.log(texto); });
 const quantas = armazem.carregar();
+/* O MAPA EM LADRILHOS (MESA3D.md, etapa 6) — UMA chave liga tudo junto:
+     - a visão do jogador sai sem o endereço da imagem da cena;
+     - /img só entrega o mapa ao Mestre (o cookie assinado);
+     - o jogador pede o mapa em ladrilhos pelo socket (servidor/mesa.js).
+   LIGADA no fluxo normal desde a subetapa 6.4 (o navegador do jogador
+   monta o mapa com os ladrilhos: publico/ladrilhos.js).
+   PLAINUS_MAPA_EM_LADRILHOS=0 desliga tudo de volta (só para
+   diagnóstico e para os testes do modo antigo); com ela desligada,
+   PLAINUS_TRAVA_IMAGENS=1 liga só a tranca do /img (o teste da 6.1). */
+const MAPA_EM_LADRILHOS = process.env.PLAINUS_MAPA_EM_LADRILHOS !== '0';
+const acessoImagens = criarAcessoImagens(PASTA_DADOS, armazem, { ligada: MAPA_EM_LADRILHOS || process.env.PLAINUS_TRAVA_IMAGENS === '1' });
+const ladrilhos = criarLadrilhos({ arquivoDe: armazem.arquivoDeImagem, avisar: function (texto) { console.log(texto); } });
 /* As contas de Mestre e os convites (servidor/contas.js). Se o arquivo
    existir e não der para ler, carregar() PARA o servidor de propósito:
    subir sem as contas e gravar por cima apagaria todas. */
@@ -192,7 +206,17 @@ app.get('/:arquivo', function (pedido, resposta, seguir) {
 app.get('/img/:arquivo', function (pedido, resposta, seguir) {
   const arquivo = armazem.arquivoDeImagem(pedido.params.arquivo);
   if (!arquivo) return seguir();
-  resposta.sendFile(arquivo, { headers: { 'Cache-Control': 'private, max-age=31536000, immutable' } }, function (erro) {
+  /* O MAPA de uma cena só sai para o Mestre (o cookie assinado,
+     servidor/acesso-imagens.js). Quem não pode recebe o mesmo 404 de
+     uma imagem que não existe: a resposta não conta que o mapa está ali. */
+  if (!acessoImagens.podeBaixar(pedido, pedido.params.arquivo)) return seguir();
+  /* Com a tranca ligada, o MAPA não fica "para sempre" no navegador: a
+     cada uso o navegador pergunta de novo (If-None-Match → 304, barato),
+     e a pergunta passa pela tranca acima — quem deixou de poder (a chave
+     do Mestre saiu) recebe 404, e a cópia guardada não volta à tela.
+     Retratos continuam guardados de vez. */
+  const mapa = acessoImagens.ligada && acessoImagens.ehMapa(pedido.params.arquivo);
+  resposta.sendFile(arquivo, { headers: { 'Cache-Control': mapa ? 'private, no-cache' : 'private, max-age=31536000, immutable' } }, function (erro) {
     if (erro && !resposta.headersSent) seguir();
   });
 });
@@ -212,6 +236,7 @@ const senhaServidorAntiga = !!process.env.PLAINUS_SENHA_SERVIDOR;
 
 app.use('/api', criarApi(armazem, {
   contas: contas,
+  acessoImagens: acessoImagens,
   semLimite: !!rotasDeTeste,
   mesa: function () { return mesa; }
 }));
@@ -237,7 +262,9 @@ app.use(function (pedido, resposta) {
    gravadas, e espalhadas para a mesa (a cada um, só o que ele vê).
    =================================================================== */
 const servidor = http.createServer(app);
-const mesa = ligarMesa(servidor, armazem, function (texto) { console.log(texto); });
+const mesa = ligarMesa(servidor, armazem, function (texto) { console.log(texto); }, {
+  ladrilhos: ladrilhos, acessoImagens: acessoImagens, mapaEmLadrilhos: MAPA_EM_LADRILHOS
+});
 
 
 /* A porta ocupada não é erro do servidor: quase sempre é OUTRO
