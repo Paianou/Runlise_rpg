@@ -1160,6 +1160,8 @@ const Jogador = {
       this.campo('antecedente', 'Antecedente', f.antecedente, 'Soldado, sábio, criminoso…'),
       this.campo('alinhamento', 'Alinhamento', f.alinhamento, 'Neutro e bom')
     ]));
+    const figura = this.campoFigura(f);
+    if (figura) quem.appendChild(figura);
     form.appendChild(quem);
 
     /* --- Atributos --- */
@@ -1342,6 +1344,30 @@ const Jogador = {
     });
     entrada.value = valor || '';
     return this.rotular(entrada, rotulo);
+  },
+
+  /* A figura 3D do personagem (MESA3D.md, fase 7). Vazio = a sugerida
+     pela classe (o catálogo liga "Maga" ao mago). As figuras de
+     aventureiro vêm primeiro; as outras também valem — um bruxo
+     esqueleto é um personagem possível. O servidor confere o id. */
+  campoFigura: function (f) {
+    if (typeof CATALOGO_FIGURAS === 'undefined') return null;
+    const campo = this.campoSelecao('figura', 'Figura na mesa 3D', '', [['', 'Pela classe (sugestão)']]);
+    const seletor = campo.querySelector('select');
+    [['heroi', 'Aventureiros'], ['inimigo', 'Outras']].forEach(function (par) {
+      const grupo = document.createElement('optgroup');
+      grupo.label = par[1];
+      CATALOGO_FIGURAS.figuras.filter(function (x) { return x.categoria === par[0]; }).forEach(function (x) {
+        const opcao = document.createElement('option');
+        opcao.value = x.id;
+        opcao.textContent = x.nome;
+        grupo.appendChild(opcao);
+      });
+      seletor.appendChild(grupo);
+    });
+    seletor.value = CATALOGO_FIGURAS.idValido(f.figura) ? f.figura : '';
+    campo.appendChild(criar('p.ajuda-campo', 'A miniatura que anda pelo mapa quando a mesa está em 3D.'));
+    return campo;
   },
 
   rotular: function (entrada, rotulo) {

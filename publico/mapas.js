@@ -616,16 +616,17 @@ const Mapa = {
   },
 
 
-  /* As figuras da cena, resolvidas para o 3D: o modelo (o do token, ou o
-     sugerido pela classe/monstro), o arquivo, a escala e as células
-     (o catálogo). O mesa3d.js não conhece o Estado: recebe isto pronto. */
+  /* As figuras da cena, resolvidas para o 3D: o modelo e o tamanho
+     (CATALOGO_FIGURAS.daMesa — o do token, o da ficha ou do bestiário,
+     ou o sugerido: a MESMA decisão que o servidor manda aos jogadores),
+     o arquivo, a escala e as células. O mesa3d.js não conhece o Estado:
+     recebe isto pronto. */
   figurasDaCena: function (cena) {
     const self = this;
     return cena.tokens.map(function (t) {
-      const heroi = t.heroiId ? Estado.herois.find(function (h) { return h.id === t.heroiId; }) : null;
-      const modelo = t.modelo || CATALOGO_FIGURAS.sugerir(t, heroi);
-      const figura = CATALOGO_FIGURAS.porId(modelo) || CATALOGO_FIGURAS.porId('guerreiro');
-      const tamanho = t.tamanho || 'medio';
+      const decidida = CATALOGO_FIGURAS.daMesa(Estado, t);
+      const figura = CATALOGO_FIGURAS.porId(decidida.modelo) || CATALOGO_FIGURAS.porId('guerreiro');
+      const tamanho = decidida.tamanho;
       return {
         id: t.id, nome: t.nome, tipo: t.tipo, col: t.col, lin: t.lin,
         modelo: figura.id, arquivo: figura.arquivo,
@@ -644,7 +645,11 @@ const Mapa = {
 
     if (cena.visibilidade) legenda.appendChild(criar('span.mapa-selo', cena.visibilidade));
     if (this.em3D && window.Mesa3D && Mesa3D.disponivel()) {
-      legenda.appendChild(criar('span.mapa-selo', 'Em 3D: arraste uma figura para movê-la; botão direito nela (ou Q/E) gira. Arraste o fundo para girar a mesa, roda para aproximar. Paredes e marcadores: no 2D.'));
+      /* No celular não há botão direito nem roda (fase 8). */
+      const toque = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      legenda.appendChild(criar('span.mapa-selo', toque
+        ? 'Em 3D: arraste uma figura para movê-la; os botões "Girar" a viram. Um dedo gira a mesa, dois aproximam. Paredes e marcadores: no 2D.'
+        : 'Em 3D: arraste uma figura para movê-la; botão direito nela (ou Q/E) gira. Arraste o fundo para girar a mesa, roda para aproximar. Paredes e marcadores: no 2D.'));
     }
 
     const inimigos = cena.tokens.filter(function (t) { return t.tipo === 'inimigo'; }).length;
@@ -735,21 +740,24 @@ const Mapa = {
 
     bloco.appendChild(ficha);
 
-    /* A figura (fase 5): qual miniatura, o tamanho, e para onde olha.
-       <select> com os ids do catálogo; o servidor confere o id. */
-    const heroi = token.heroiId ? Estado.herois.find(function (h) { return h.id === token.heroiId; }) : null;
-    const sugerida = CATALOGO_FIGURAS.sugerir(token, heroi);
+    /* A figura (fases 5 e 7): qual miniatura, o tamanho, e para onde
+       olha. A primeira opção é "a de fora": a que a ficha do herói ou o
+       bestiário decidem (sem escolha do token). As outras prendem ESTE
+       token numa figura. <select> com os ids do catálogo; o servidor
+       confere o id. */
+    const semEscolha = CATALOGO_FIGURAS.daMesa(Estado, Object.assign({}, token, { modelo: undefined, tamanho: undefined }));
+    const origem = token.tipo === 'heroi' ? 'Da ficha' : 'Do bestiário';
     const campoFigura = criar('div.campo-form');
     const rotuloFigura = criar('label', 'Figura');
     rotuloFigura.htmlFor = 'figuraDoToken';
     const seletorFigura = document.createElement('select');
     seletorFigura.id = 'figuraDoToken';
     seletorFigura.dataset.campo = 'figura';
-    CATALOGO_FIGURAS.figuras.forEach(function (f) {
+    [['', origem + ': ' + CATALOGO_FIGURAS.porId(semEscolha.modelo).nome]].concat(CATALOGO_FIGURAS.figuras.map(function (f) { return [f.id, f.nome]; })).forEach(function (par) {
       const opcao = document.createElement('option');
-      opcao.value = f.id;
-      opcao.textContent = f.nome + (f.id === sugerida && !token.modelo ? ' (sugerida)' : '');
-      opcao.selected = (token.modelo || sugerida) === f.id;
+      opcao.value = par[0];
+      opcao.textContent = par[1];
+      opcao.selected = (CATALOGO_FIGURAS.idValido(token.modelo) ? token.modelo : '') === par[0];
       seletorFigura.appendChild(opcao);
     });
     campoFigura.appendChild(rotuloFigura);
@@ -762,11 +770,13 @@ const Mapa = {
     const seletorTamanho = document.createElement('select');
     seletorTamanho.id = 'tamanhoDoToken';
     seletorTamanho.dataset.campo = 'tamanho';
-    [['pequeno', 'Pequeno'], ['medio', 'Médio'], ['grande', 'Grande (2 × 2)'], ['enorme', 'Enorme (3 × 3)']].forEach(function (par) {
+    /* Os seis tamanhos do SRD 5.1 ("Size Categories"). */
+    const nomesTamanho = { miudo: 'Miúdo', pequeno: 'Pequeno', medio: 'Médio', grande: 'Grande (2 × 2)', enorme: 'Enorme (3 × 3)', imenso: 'Imenso (4 × 4)' };
+    [['', origem + ': ' + nomesTamanho[semEscolha.tamanho]]].concat(Object.keys(nomesTamanho).map(function (k) { return [k, nomesTamanho[k]]; })).forEach(function (par) {
       const opcao = document.createElement('option');
       opcao.value = par[0];
       opcao.textContent = par[1];
-      opcao.selected = (token.tamanho || 'medio') === par[0];
+      opcao.selected = (token.tamanho || '') === par[0];
       seletorTamanho.appendChild(opcao);
     });
     campoTamanho.appendChild(rotuloTamanho);
@@ -1442,7 +1452,8 @@ const Mapa = {
     const token = this.token(this.selecionado);
     if (!token) return;
     const dados = { cenaId: this.cena().id, id: token.id };
-    if (campo === 'figura') dados.modelo = valor; else dados.tamanho = valor;
+    /* '' = "como na ficha/no bestiário": tira a escolha do token. */
+    if (campo === 'figura') dados.modelo = valor || null; else dados.tamanho = valor || null;
     const r = Acoes.executar('definirFigura', dados);
     if (r.erro) Layout.recado(r.erro);
     this.render();

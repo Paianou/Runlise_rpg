@@ -2319,6 +2319,9 @@ a.marca-mestre:hover .nome { color: #fff; }
   right: 12px;
   bottom: 12px;        /* embaixo: em cima mora a legenda do mapa */
   display: flex;
+  flex-wrap: wrap;     /* no celular, os 4 botões quebram em linhas em vez de sair do quadro */
+  justify-content: flex-end;
+  max-width: calc(100% - 24px);
   gap: 8px;
 }
 

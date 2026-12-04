@@ -52,12 +52,25 @@ const CATALOGO_FIGURAS = {
     esqueleto: 2.17, 'esqueleto-guerreiro': 2.17, 'esqueleto-mago': 2.17, 'esqueleto-ladino': 2.17
   },
 
-  /* Os tamanhos do SRD: quanto a figura cresce, e quantas células ocupa. */
+  /* Os seis tamanhos do SRD 5.1 ("Size Categories", tabela de
+     Combat > Movement and Position): o espaço que a criatura controla.
+       Miúdo 2½ × 2½ ft (cabe numa célula), Pequeno e Médio 5 × 5 ft,
+       Grande 10 × 10, Enorme 15 × 15, Imenso 20 × 20 ft ou mais.
+     1 célula = 5 ft (1,5 m). `celulas` vem do livro; `escala` é o
+     quanto a figura cresce na mesa (escolha de desenho, não regra). */
   tamanhos: {
+    miudo:   { escala: 0.5, celulas: 1 },
     pequeno: { escala: 0.8, celulas: 1 },
     medio:   { escala: 1.0, celulas: 1 },
     grande:  { escala: 1.6, celulas: 2 },
-    enorme:  { escala: 2.3, celulas: 3 }
+    enorme:  { escala: 2.3, celulas: 3 },
+    imenso:  { escala: 3.0, celulas: 4 }
+  },
+
+  /* Como o bestiário (regras.js, TAMANHOS) escreve cada tamanho. */
+  tamanhoDoLivro: {
+    'Miúdo': 'miudo', 'Pequeno': 'pequeno', 'Médio': 'medio',
+    'Grande': 'grande', 'Enorme': 'enorme', 'Imenso': 'imenso'
   },
 
   porId: function (id) {
@@ -77,6 +90,49 @@ const CATALOGO_FIGURAS = {
       return (f[lista] || []).some(function (nome) { return texto.toLowerCase().indexOf(nome.toLowerCase()) !== -1; });
     });
     return achada ? achada.id : (token.tipo === 'heroi' ? 'guerreiro' : 'esqueleto');
+  },
+
+  /* A FIGURA DE UM TOKEN, DECIDIDA (fase 7). Quem escolhe, em ordem:
+       1. o Mestre, no painel do token (token.modelo / token.tamanho)
+       2. o jogador, na ficha (heroi.figura); ou o Mestre, no bestiário
+          (o monstro do mesmo nome: monstrosMeus[].figura, ou
+          figurasMonstros[nome] para os do livro)
+       3. a sugestão pela classe ou pelo nome (sugerir)
+     O tamanho: o do token (painel); senão o do bestiário (o do livro
+     chega no token, tamanhoDoLivro; o do monstro do Mestre, na ficha
+     dele); senão
+     o da raça do herói (SRD 5.1: halfling e gnomo são Pequenos; as
+     outras raças do SRD, Médias); senão Médio.
+     Roda igual no servidor (visao.js) e na tela do Mestre (mapas.js):
+     recebe o estado da campanha, não lê nada de fora. */
+  daMesa: function (estado, token) {
+    const self = this;
+    const valido = function (id) { return typeof id === 'string' && self.idValido(id) ? id : null; };
+    const heroi = token.heroiId ? (estado.herois || []).find(function (h) { return h.id === token.heroiId; }) || null : null;
+    const monstro = heroi || token.tipo === 'heroi' ? null : this.monstroDoToken(estado, token);
+    const escolhida = heroi ? valido(heroi.figura) : (monstro ? valido(monstro.figura) : null);
+    const modelo = valido(token.modelo) || escolhida || this.sugerir(token, heroi);
+
+    let tamanho = this.tamanhos[token.tamanho] ? token.tamanho : null;
+    if (!tamanho && this.tamanhos[token.tamanhoDoLivro]) tamanho = token.tamanhoDoLivro;
+    if (!tamanho && monstro && monstro.tamanho) tamanho = this.tamanhoDoLivro[monstro.tamanho] || null;
+    if (!tamanho && heroi && /halfling|pequenin|gnom/i.test(String(heroi.classe || ''))) tamanho = 'pequeno';
+    return { modelo: modelo, tamanho: tamanho || 'medio', escolhida: escolhida };
+  },
+
+  /* O monstro de um token, pelo nome: "Lobo 2" é o segundo Lobo do
+     combate (acoes.js, nomeLivre). Os do Mestre trazem a ficha (com o
+     tamanho); os do livro, só a figura escolhida (o livro não está no
+     servidor — o tamanho deles vem no token, desde a entrada no combate). */
+  monstroDoToken: function (estado, token) {
+    const nome = String(token.nome || '');
+    const base = nome.replace(/ \d+$/, '');
+    const meus = Array.isArray(estado.monstrosMeus) ? estado.monstrosMeus : [];
+    const meu = meus.find(function (m) { return m && (m.nome === nome || m.nome === base); });
+    if (meu) return meu;
+    const figuras = estado.figurasMonstros && typeof estado.figurasMonstros === 'object' ? estado.figurasMonstros : {};
+    const chave = Object.prototype.hasOwnProperty.call(figuras, nome) ? nome : (Object.prototype.hasOwnProperty.call(figuras, base) ? base : null);
+    return chave ? { nome: chave, figura: figuras[chave] } : null;
   },
 
   /* A escala que põe a figura na altura certa, já com o tamanho. */

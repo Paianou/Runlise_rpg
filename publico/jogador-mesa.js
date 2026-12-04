@@ -123,8 +123,13 @@ const MesaJogador = {
     }
 
     let legenda = 'Quem move os tokens é o Mestre.';
-    if (andar && em3D) legenda = 'Arraste a sua figura para andar; botão direito nela gira. Arraste o fundo para girar a mesa, a roda aproxima.';
+    /* Tela de toque (celular): não há botão direito nem roda — a
+       legenda fala dos gestos que existem lá (fase 8). */
+    const toque = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (andar && em3D && toque) legenda = 'Arraste a sua figura para andar; os botões "Girar" a viram. Um dedo gira a mesa, dois aproximam e deslizam.';
+    else if (andar && em3D) legenda = 'Arraste a sua figura para andar; botão direito nela gira. Arraste o fundo para girar a mesa, a roda aproxima.';
     else if (andar) legenda = 'Arraste o seu token para andar — ou clique nele e use as setas.';
+    else if (em3D && toque) legenda = 'Um dedo gira a mesa, dois aproximam e deslizam.';
     else if (em3D) legenda = 'Arraste para girar a mesa, a roda aproxima, o botão direito desliza.';
     else if (meuToken) legenda = 'No combate, você anda na sua vez.';
     else if (meu) legenda = 'O Mestre ainda não pôs você no mapa.';

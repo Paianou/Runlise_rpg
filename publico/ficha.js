@@ -431,7 +431,10 @@ const Ficha = {
       pvMax: this.pvMaximo(f, regras),
       terceira: { rotulo: 'Iniciativa', valor: comSinal(iniciativa) },
       rodape: 'Jogador: ' + jogador,
-      estado: ''
+      estado: '',
+      /* A figura 3D escolhida na ficha (fase 7); '' = pela classe. O
+         servidor confere o id contra o catálogo (visao.js). */
+      figura: f.figura || ''
     };
   }
 };
